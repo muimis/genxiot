@@ -356,17 +356,29 @@ function handleGetAllQuotes(sheet) {
     if (!version) version = '1';
 
     var prodType = 'alamo';
-    if (ref.indexOf('GEN-DRP') !== -1) {
-      prodType = 'dripo';
-    } else {
-      var rowPayload = findPayloadInRow(row, cPayload);
-      if (rowPayload) {
-        try {
-          var pCheck = JSON.parse(rowPayload);
-          if (pCheck.productType) prodType = pCheck.productType;
-        } catch (err) {}
-      }
+    var extraFinalInv = null;
+    var extraWorkflow = null;
+    var extraGst = '';
+    var extraState = '';
+    var extraPo = '';
+    var rowPayloadMeta = findPayloadInRow(row, cPayload);
+    if (rowPayloadMeta) {
+      try {
+        var pMeta = JSON.parse(rowPayloadMeta);
+        if (Array.isArray(pMeta) && pMeta.length > 0 && pMeta[0].code === '__SETTINGS__') {
+          pMeta = JSON.parse(pMeta[0].desc || '{}');
+        }
+        if (pMeta && typeof pMeta === 'object' && !Array.isArray(pMeta)) {
+          if (pMeta.productType) prodType = pMeta.productType;
+          if (pMeta.finalInvoice) extraFinalInv = pMeta.finalInvoice;
+          if (pMeta.workflow) extraWorkflow = pMeta.workflow;
+          if (pMeta.clientGst) extraGst = String(pMeta.clientGst).trim();
+          if (pMeta.clientState) extraState = String(pMeta.clientState).trim();
+          if (pMeta.poRef) extraPo = String(pMeta.poRef).trim();
+        }
+      } catch (err) {}
     }
+    if (ref.indexOf('GEN-DRP') !== -1) prodType = 'dripo';
 
     quotes.push({
       date: dateFormatted,
@@ -378,7 +390,12 @@ function handleGetAllQuotes(sheet) {
       status: status,
       quoteVersion: version,
       productType: prodType,
-      contactPerson: (cContact !== undefined && row[cContact]) ? String(row[cContact]).trim() : ''
+      contactPerson: (cContact !== undefined && row[cContact]) ? String(row[cContact]).trim() : '',
+      finalInvoice: extraFinalInv,
+      workflow: extraWorkflow,
+      clientGst: extraGst,
+      clientState: extraState,
+      poRef: extraPo
     });
   }
 

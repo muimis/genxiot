@@ -5762,15 +5762,64 @@ function deleteQuoteFromDashboard(event, quoteRef, refreshGroupKey) {
 }
 
 // ─── CA / GST BILLING RECORD & REPORT GENERATOR ──────────────────────────────
-function openCaReportModal() {
+async function hydrateCaQuotes(includeDrafts) {
+  const quotes = window.enrichedDashboardQuotes || [];
+  const targets = quotes.filter(q => {
+    const st = q.status || 'Pending';
+    const needsCheck = (st === 'Invoiced') || (includeDrafts && st === 'Closed Won');
+    return needsCheck && !q._caHydrated && q.finalInvoice === undefined;
+  });
+  if (targets.length === 0) return;
+
+  await Promise.all(targets.map(async q => {
+    try {
+      const resp = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'searchQuote', query: q.quoteRef })
+      });
+      const res = await resp.json();
+      if (res && res.status === 'success' && res.data) {
+        const d = res.data;
+        if (d.finalInvoice !== undefined) q.finalInvoice = d.finalInvoice;
+        if (d.bomData !== undefined) q.bomData = d.bomData;
+        if (d.clientGst !== undefined) q.clientGst = d.clientGst;
+        if (d.clientState !== undefined) q.clientState = d.clientState;
+        if (d.poRef !== undefined) q.poRef = d.poRef;
+        if (d.discType !== undefined) q.discType = d.discType;
+        if (d.discVal !== undefined) q.discVal = d.discVal;
+        if (d.shipping !== undefined) q.shipping = d.shipping;
+        if (d.extWarrantyOpt !== undefined) q.extWarrantyOpt = d.extWarrantyOpt;
+        if (d.extWarrantyPct !== undefined) q.extWarrantyPct = d.extWarrantyPct;
+        if (d.workflow !== undefined) q.workflow = d.workflow;
+        const rawMatch = (window.allDashboardQuotes || []).find(r => r.quoteRef === q.quoteRef);
+        if (rawMatch) Object.assign(rawMatch, { finalInvoice: q.finalInvoice, bomData: q.bomData, clientGst: q.clientGst, clientState: q.clientState, poRef: q.poRef, workflow: q.workflow, _caHydrated: true });
+      }
+    } catch (e) {
+      console.warn('Could not hydrate quote for CA report:', q.quoteRef, e);
+    } finally {
+      q._caHydrated = true;
+    }
+  }));
+}
+
+async function openCaReportModal() {
   const modal = document.getElementById('caReportModal');
   if (!modal) return;
   modal.classList.add('open');
+  const auditEl = document.getElementById('caAuditBanner');
+  if (auditEl) {
+    auditEl.style.display = 'block';
+    auditEl.style.background = '#eff6ff';
+    auditEl.style.border = '1px solid #bfdbfe';
+    auditEl.style.color = '#1e3a8a';
+    auditEl.textContent = '⏳ Loading finalized invoice details from Google Sheets...';
+  }
   try {
+    const includeDrafts = !!document.getElementById('caIncludeDrafts')?.checked;
+    await hydrateCaQuotes(includeDrafts);
     renderCaReport();
   } catch (err) {
     console.error('CA Report render error:', err);
-    const auditEl = document.getElementById('caAuditBanner');
     if (auditEl) {
       auditEl.style.display = 'block';
       auditEl.style.background = '#fef2f2';
@@ -6000,6 +6049,14 @@ function buildCaReportData() {
 }
 
 function renderCaReport() {
+  const includeDrafts = !!document.getElementById('caIncludeDrafts')?.checked;
+  if (includeDrafts) {
+    const needsHydration = (window.enrichedDashboardQuotes || []).some(q => q.status === 'Closed Won' && !q._caHydrated && q.finalInvoice === undefined);
+    if (needsHydration) {
+      hydrateCaQuotes(true).then(() => renderCaReport());
+      return;
+    }
+  }
   const { salesRows, hsnRows } = buildCaReportData();
   const salesBody = document.getElementById('caSalesBody');
   const hsnBody = document.getElementById('caHsnBody');
