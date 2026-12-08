@@ -961,21 +961,18 @@ function createNewRevision() {
 
 function selectRevisionChoice(type) {
   window.currentRevisionChoice = type;
-  const cLinear = document.getElementById('choiceLinear');
-  const cOption = document.getElementById('choiceOption');
-  if (cLinear && cOption) {
-    if (type === 'linear') {
-      cLinear.classList.add('active');
-      cOption.classList.remove('active');
-      const r = cLinear.querySelector('input[type="radio"]');
-      if (r) r.checked = true;
-    } else {
-      cOption.classList.add('active');
-      cLinear.classList.remove('active');
-      const r = cOption.querySelector('input[type="radio"]');
-      if (r) r.checked = true;
-    }
-  }
+  const map = {
+    linear: document.getElementById('choiceLinear'),
+    option: document.getElementById('choiceOption'),
+    independent: document.getElementById('choiceIndependent')
+  };
+  Object.entries(map).forEach(([key, card]) => {
+    if (!card) return;
+    const isActive = (key === type);
+    card.classList.toggle('active', isActive);
+    const r = card.querySelector('input[type="radio"]');
+    if (r) r.checked = isActive;
+  });
 }
 
 function closeNewRevisionModal() {
@@ -997,7 +994,35 @@ function confirmCreateRevision() {
 
   if (vInput) vInput.value = nextVersion;
 
-  if (choice === 'linear') {
+  if (choice === 'independent') {
+    // Detach into a brand-new independent V1 quote & separate invoice
+    window.selectedRevisionWithdraw = false;
+    window.previousRevisionRef = null;
+    window._tiUsingTallyItems = false;
+    window._lastImportedPo = null;
+    window._lastImportedTally = null;
+    window._importedDevices = [];
+    window._manualAnnexureItems = [];
+    window._certSerialNumbers = {};
+    const invNoEl = document.getElementById('invInputNo');
+    if (invNoEl) invNoEl.value = '';
+    const poEl = document.getElementById('invInputPo');
+    if (poEl) poEl.value = '';
+    const poRefEl = document.getElementById('poRef');
+    if (poRefEl) poRefEl.value = '';
+
+    if (vInput) vInput.value = 1;
+    window.currentRandom = String(Math.floor(Math.random() * 900 + 100)).padStart(3, '0');
+    if (refInput) refInput.value = '';
+    generateQuoteRef();
+
+    if (statusEl) {
+      statusEl.value = 'Pending';
+      onDealStatusChange();
+    }
+    updateVersionBadge(1, false);
+    showToast(`New independent quote "${refInput?.value || ''}" (V1) created! Ready for separate billing & invoice.`, 'success', 4500);
+  } else if (choice === 'linear') {
     // Sequential revision: will retire previous version on save
     window.selectedRevisionWithdraw = true;
     if (currentRef && !currentRef.includes('Generating')) {
@@ -3042,11 +3067,10 @@ function enrichQuotesWithVersionAndStatus(rawQuotes) {
       version = 1;
     }
 
-    // Group key: client name normalized (e.g. "jeevamedicarehospital")
+    // Group key: quote root ref (e.g. "GEN-ALA-2026-123-HOSP") so separate quotes for the same client stay independent!
     const clientKey = (q.clientName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
-    const rootMatch = ref.match(/^(GEN-(?:ALA|DRP)-\d{6,8}-\d{2,4}-[A-Z0-9]{3})/i);
-    const rootRef = rootMatch ? rootMatch[1].toUpperCase() : '';
-    const groupKey = clientKey || rootRef || ref;
+    const rootRef = ref.replace(/-?V\d+$/i, '').trim().toUpperCase();
+    const groupKey = rootRef || clientKey || ref;
 
     return {
       ...q,
