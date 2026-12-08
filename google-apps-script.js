@@ -428,9 +428,9 @@ function handleSaveQuote(sheet, data) {
       var rowRef = String(rows[r][cRef] || '').trim();
 
       if (rowClient === normClient && rowRef.toLowerCase() !== quoteRef.toLowerCase()) {
-        // Only mark Revised if not already Closed Won or Closed Lost
+        // Only mark Revised if not already Closed Won, Invoiced, or Closed Lost
         var currentSt = cStatus !== undefined ? String(rows[r][cStatus] || '').trim() : '';
-        if (currentSt !== 'Closed Won' && currentSt !== 'Closed Lost') {
+        if (currentSt !== 'Closed Won' && currentSt !== 'Invoiced' && currentSt !== 'Closed Lost') {
           if (cStatus !== undefined) {
             sheet.getRange(r + 1, cStatus + 1).setValue('Revised');
           }
@@ -554,7 +554,7 @@ function handleUpdateStatus(sheet, data) {
       var rRef = String(rows[r][cRef] || '').trim();
       if (rClient === normClient && rRef.toLowerCase() !== quoteRef.toLowerCase()) {
         var currSt = cStatus !== undefined ? String(rows[r][cStatus] || '').trim() : '';
-        if (currSt !== 'Closed Won' && currSt !== 'Closed Lost') {
+        if (currSt !== 'Closed Won' && currSt !== 'Invoiced' && currSt !== 'Closed Lost') {
           if (cStatus !== undefined) {
             sheet.getRange(r + 1, cStatus + 1).setValue('Revised');
           }

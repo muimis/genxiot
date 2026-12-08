@@ -105,8 +105,13 @@
             <h3 style="margin: 0 0 2px 0;">Hospital Quotes & Pipeline</h3>
             <div class="table-sub">Manage quote lifecycle, revisions, and deal statuses</div>
           </div>
-          <div class="table-search-wrap">
-            <input type="text" id="dashSearchInput" placeholder="Search hospital, ref, location..." onkeyup="filterDashboardQuotes()">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button type="button" class="btn btn-sm" style="background:#0f766e; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-size:0.78rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" onclick="openCaReportModal()" title="Generate GST Sales Register &amp; HSN Summary for CA (Final Invoiced Bills Only)">
+              <i data-lucide="file-spreadsheet" size="14"></i> CA / GST Report
+            </button>
+            <div class="table-search-wrap">
+              <input type="text" id="dashSearchInput" placeholder="Search hospital, ref, location..." onkeyup="filterDashboardQuotes()">
+            </div>
           </div>
         </div>
 
@@ -126,6 +131,14 @@
           <button class="filter-tab" data-tab="won" onclick="setDashboardTab('won')">
             <span>🏆 Won</span>
             <span class="tab-count" id="countTabWon">0</span>
+          </button>
+          <button class="filter-tab" data-tab="invoiced" onclick="setDashboardTab('invoiced')">
+            <span>🧾 Invoiced</span>
+            <span class="tab-count" id="countTabInvoiced">0</span>
+          </button>
+          <button class="filter-tab" data-tab="followups" onclick="setDashboardTab('followups')">
+            <span>🔔 Follow-ups Due</span>
+            <span class="tab-count" id="countTabFollowups">0</span>
           </button>
           <button class="filter-tab" data-tab="lost" onclick="setDashboardTab('lost')">
             <span>❌ Lost</span>
@@ -261,9 +274,13 @@
               <option value="Pending">⏳ Pending (Active)</option>
               <option value="Active Option">🔀 Active Option (Scenario)</option>
               <option value="Closed Won">🏆 Closed Won</option>
+              <option value="Invoiced">🧾 Invoiced (Submitted to CA)</option>
               <option value="Closed Lost">❌ Closed Lost</option>
               <option value="Revised">🔄 Revised / Withdrawn</option>
             </select>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="openCurrentQuoteWorkflowModal()" style="margin-top:6px; width:100%; font-size:0.74rem; padding:4px 8px; border:1px solid var(--border); color:var(--brand-navy); font-weight:600; justify-content:center;" title="Track Qtn Submitted, Advance, Installation, Invoice, Payment &amp; 1M/3M/9M/1Y Follow-ups">
+              📋 Workflow &amp; Follow-up Reminders
+            </button>
           </div>
           <div>
             <label style="display:flex; justify-content:space-between; align-items:center;">
@@ -862,8 +879,12 @@
           Device Annexure
         </label>
         <input type="number" id="invInputAdv" placeholder="Adv ₹ (Auto)" title="Advance Received (shown on Cover Letter)" style="width:95px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-weight:700; color:#b91c1c;" oninput="updateTaxInvoiceView()">
-        <button type="button" class="btn btn-sm" style="background:#059669; color:#fff; border:none; padding:4px 10px; border-radius:4px; font-size:0.73rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-left:4px;" onclick="saveFinalizedInvoice()" title="Save finalized Tax Invoice, serial numbers, warranty &amp; handover dossier to Google Sheets">
-          <i data-lucide="save" size="13"></i> Save Finalized Invoice
+        <label style="margin:0; font-weight:700; color:#15803d; display:flex; align-items:center; gap:4px; cursor:pointer; background:#f0fdf4; border:1px solid #86efac; padding:3px 7px; border-radius:4px;" title="Mark this invoice as Final / Submitted to CA (Invoiced). Draft invoices without this checked are excluded from the CA GST Report.">
+          <input type="checkbox" id="invMarkAsInvoiced" onchange="updateTaxInvoiceView()">
+          Final / Invoiced (For CA)
+        </label>
+        <button type="button" class="btn btn-sm" style="background:#059669; color:#fff; border:none; padding:4px 10px; border-radius:4px; font-size:0.73rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-left:4px;" onclick="saveFinalizedInvoice()" title="Save Tax Invoice, serial numbers, warranty &amp; handover dossier to Google Sheets">
+          <i data-lucide="save" size="13"></i> Save Invoice
         </button>
         <button type="button" class="btn btn-sm" style="background:#dc2626; color:#fff; border:none; padding:4px 9px; border-radius:4px; font-size:0.73rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" onclick="resetTaxInvoice()" title="Clear imported PO/Tally/Install data &amp; manual invoice edits and rebuild fresh from Quotation">
           <i data-lucide="rotate-ccw" size="13"></i> Reset Invoice
@@ -1717,7 +1738,7 @@
   </div><!-- /modal-wrap -->
 </div><!-- /modal-bg -->
 
-<script src="app.js?v=36"></script>
+<script src="app.js?v=38"></script>
 <script>
   lucide.createIcons();
 </script>
@@ -1843,6 +1864,129 @@
     <div style="display: flex; justify-content: flex-end; gap: 8px;">
       <button class="btn btn-ghost" onclick="closeNewRevisionModal()">Cancel</button>
       <button class="btn btn-primary" onclick="confirmCreateRevision()">Continue &rarr;</button>
+    </div>
+  </div>
+</div>
+
+<!-- CA / GST BILLING RECORD & REPORT MODAL -->
+<div class="modal-bg" id="caReportModal" onclick="if(event.target===this) closeCaReportModal()">
+  <div class="modal-wrap" style="max-width: 1080px; width: 95%; padding: 20px 24px; border-radius: 12px; margin: 24px auto; max-height: 92vh; overflow-y: auto; box-shadow: 0 12px 35px rgba(0,0,0,0.28);">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:14px; flex-wrap:wrap;">
+      <div>
+        <h3 style="margin:0 0 3px; color:var(--brand-navy); font-size:1.15rem;">🧾 CA / GST Billing Record &amp; Sales Register</h3>
+        <p style="margin:0; font-size:0.78rem; color:var(--mid);">Includes <strong>Invoiced / Submitted to CA</strong> bills only (drafts excluded by default). Ready for GSTR-1, GSTR-3B &amp; Table 12 HSN Summary.</p>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm" style="background:#059669; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:700; font-size:0.76rem; cursor:pointer;" onclick="exportCaReportCsv()">⬇ Export CSV (Excel / CA)</button>
+        <button type="button" class="btn btn-sm" style="background:#1e3a8a; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-weight:700; font-size:0.76rem; cursor:pointer;" onclick="printCaReport()">🖨 Print / Save PDF</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="closeCaReportModal()" style="padding:5px 10px; font-weight:600;">✕ Close</button>
+      </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:0.78rem;">
+      <label style="margin:0; font-weight:600;">Period:</label>
+      <select id="caPeriodPreset" onchange="onCaPeriodPresetChange()" style="padding:4px 8px; border:1px solid #cbd5e1; border-radius:5px; font-size:0.78rem; width:auto;">
+        <option value="all">All Finalized Invoices</option>
+        <option value="this_month">This Month</option>
+        <option value="last_month">Last Month</option>
+        <option value="this_fy">Current FY (Apr–Mar)</option>
+        <option value="custom">Custom Date Range</option>
+      </select>
+      <div id="caCustomDates" style="display:none; gap:6px; align-items:center;">
+        <input type="date" id="caDateFrom" onchange="renderCaReport()" style="padding:3px 6px; border:1px solid #cbd5e1; border-radius:5px; font-size:0.76rem; width:auto;">
+        <span>to</span>
+        <input type="date" id="caDateTo" onchange="renderCaReport()" style="padding:3px 6px; border:1px solid #cbd5e1; border-radius:5px; font-size:0.76rem; width:auto;">
+      </div>
+      <label style="margin:0 0 0 auto; display:flex; align-items:center; gap:5px; cursor:pointer; font-weight:600; color:#475569;">
+        <input type="checkbox" id="caIncludeDrafts" onchange="renderCaReport()" style="width:auto;">
+        Include Closed Won Drafts (Preview Only)
+      </label>
+    </div>
+
+    <div id="caAuditBanner" style="display:none; padding:8px 12px; border-radius:6px; font-size:0.76rem; margin-bottom:12px;"></div>
+
+    <!-- Summary Cards -->
+    <div id="caSummaryCards" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:14px;"></div>
+
+    <!-- Table 1: Invoice-wise Sales Register -->
+    <h4 style="margin:10px 0 6px; font-size:0.84rem; color:var(--brand-navy); text-transform:uppercase; letter-spacing:0.04em;">1. Outward Supplies — Invoice-Wise Sales Register (GSTR-1 B2B / B2C)</h4>
+    <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px; margin-bottom:16px;">
+      <table style="width:100%; border-collapse:collapse; font-size:0.73rem;">
+        <thead>
+          <tr style="background:#f1f5f9; color:#1e293b; text-align:left;">
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Inv No</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Date</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Customer Name</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">GSTIN</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Type</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Place of Supply</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:center;">RCM</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">Taxable (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">CGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">SGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">IGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">Total (₹)</th>
+          </tr>
+        </thead>
+        <tbody id="caSalesBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Table 2: HSN / SAC Summary -->
+    <h4 style="margin:10px 0 6px; font-size:0.84rem; color:var(--brand-navy); text-transform:uppercase; letter-spacing:0.04em;">2. HSN / SAC Wise Summary (GSTR-1 Table 12)</h4>
+    <div style="overflow-x:auto; border:1px solid #cbd5e1; border-radius:6px;">
+      <table style="width:100%; border-collapse:collapse; font-size:0.73rem;">
+        <thead>
+          <tr style="background:#f1f5f9; color:#1e293b; text-align:left;">
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">HSN / SAC</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1;">Description</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:center;">UOM</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">Total Qty</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">Taxable (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">CGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">SGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">IGST (₹)</th>
+            <th style="padding:6px 8px; border-bottom:1px solid #cbd5e1; text-align:right;">Total Tax (₹)</th>
+          </tr>
+        </thead>
+        <tbody id="caHsnBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- DEAL WORKFLOW & FOLLOW-UP REMINDER MODAL -->
+<div class="modal-bg" id="workflowModal" onclick="if(event.target===this) closeWorkflowModal()">
+  <div class="modal-wrap" style="max-width: 680px; width: 95%; padding: 22px 24px; border-radius: 12px; margin: 36px auto; max-height: 90vh; overflow-y: auto; box-shadow: 0 12px 35px rgba(0,0,0,0.28);">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; border-bottom:1px solid var(--border); padding-bottom:12px; margin-bottom:14px;">
+      <div>
+        <h3 id="wfModalTitle" style="margin:0 0 3px; color:var(--brand-navy); font-size:1.12rem;">📋 Deal Workflow &amp; Follow-up Tracker</h3>
+        <p id="wfModalSub" style="margin:0; font-size:0.78rem; color:var(--mid);">Track order milestones &amp; post-handover follow-up reminders</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" onclick="closeWorkflowModal()" style="padding:4px 10px; font-weight:600;">✕ Close</button>
+    </div>
+
+    <div style="margin-bottom:16px;">
+      <h4 style="margin:0 0 8px; font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--brand-navy);">1. Order &amp; Billing Milestones</h4>
+      <div id="wfStagesList" style="display:flex; flex-direction:column; gap:8px;"></div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+        <h4 style="margin:0; font-size:0.8rem; text-transform:uppercase; letter-spacing:0.05em; color:var(--brand-navy);">2. Post-Installation / Invoice Follow-up Reminders</h4>
+        <span id="wfAnchorInfo" style="font-size:0.72rem; color:#64748b;"></span>
+      </div>
+      <div id="wfRemindersList" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;"></div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <label style="font-size:0.76rem; font-weight:600; color:#334155;">Follow-up Notes / Remarks</label>
+      <textarea id="wfNotesInput" rows="2" placeholder="e.g., Advance NEFT ref, client feedback, AMC interest..." oninput="saveWorkflowNotes()" style="font-size:0.78rem; width:100%; margin-top:4px;"></textarea>
+    </div>
+
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="closeWorkflowModal()">Done</button>
     </div>
   </div>
 </div>

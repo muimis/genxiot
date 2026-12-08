@@ -913,6 +913,7 @@ function onDealStatusChange() {
   const val = select.value;
   select.className = 'status-select';
   if (val === 'Closed Won') select.classList.add('status-won');
+  else if (val === 'Invoiced') select.classList.add('status-invoiced');
   else if (val === 'Closed Lost') select.classList.add('status-lost');
   else if (val === 'Revised') select.classList.add('status-revised');
   else if (val === 'Active Option') select.classList.add('status-option');
@@ -1188,7 +1189,8 @@ function saveQuote() {
     showOptionalAddons:  document.getElementById('chkShowOptionalAddons')?.checked ?? true,
     selectedAddonCodes:  Array.from(selectedAddonCodes),
     docType:             currentDocType,
-    finalInvoice:        (typeof collectFinalInvoiceState === 'function') ? collectFinalInvoiceState() : null
+    finalInvoice:        (typeof collectFinalInvoiceState === 'function') ? collectFinalInvoiceState() : null,
+    workflow:            (typeof getWorkflowForQuote === 'function') ? getWorkflowForQuote(qtn) : null
   };
 
   // ── Embed settings as first BOM entry (__SETTINGS__ meta item) ──────
@@ -1432,6 +1434,9 @@ function restoreQuote(data) {
     currentBrochureLayoutMode = data.brochureLayoutMode;
     setVal('brochureLayoutMode', data.brochureLayoutMode);
     applyBrochureLayoutClass();
+  }
+  if (typeof syncRestoredWorkflow === 'function') {
+    syncRestoredWorkflow(data.quoteRef || '', data.workflow || null);
   }
   if (data.showOptionalAddons !== undefined) {
     setChk('chkShowOptionalAddons', data.showOptionalAddons);
@@ -2760,6 +2765,7 @@ function resetQuote(force = false) {
   const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
   const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
 
+  window._currentQuoteWorkflow = null;
   bom = CATALOGUE.map(item => ({
     ...item,
     qty: 0,
@@ -3154,8 +3160,10 @@ function renderDashboard(quotes) {
   let countAll = window.enrichedDashboardQuotes.length;
   let countPending = 0;
   let countWon = 0;
+  let countInvoiced = 0;
   let countLost = 0;
   let countRevised = 0;
+  let countFollowupsDue = 0;
   let optionScenariosCount = 0;
 
   // Active prospective deals grouped by client to avoid double counting alternate options
@@ -3165,8 +3173,16 @@ function renderDashboard(quotes) {
     const val = parseFloat(q.totalAmount) || 0;
     const beds = parseInt(q.totalBeds, 10) || 0;
     const st = q.status;
+    q._wfSummary = (typeof computeWorkflowSummary === 'function') ? computeWorkflowSummary(q) : { doneCount: 0, dueCount: 0, nextLabel: '' };
+    if (q._wfSummary.dueCount > 0 && st !== 'Revised' && st !== 'Closed Lost') {
+      countFollowupsDue++;
+    }
 
-    if (st === 'Closed Won') {
+    if (st === 'Invoiced') {
+      wonRevenue += val;
+      countWon++;
+      countInvoiced++;
+    } else if (st === 'Closed Won') {
       wonRevenue += val;
       countWon++;
     } else if (st === 'Closed Lost') {
@@ -3239,6 +3255,8 @@ function renderDashboard(quotes) {
   setTabCount('countTabAll', countAll);
   setTabCount('countTabPending', countPending);
   setTabCount('countTabWon', countWon);
+  setTabCount('countTabInvoiced', countInvoiced);
+  setTabCount('countTabFollowups', countFollowupsDue);
   setTabCount('countTabLost', countLost);
   setTabCount('countTabRevised', countRevised);
 
@@ -4803,6 +4821,37 @@ function collectFinalInvoiceState() {
     });
   }
 
+  let caSnapshot = null;
+  if (el('tiItemBody') && el('tiItemBody').querySelectorAll('tr').length > 0) {
+    const isInter = !!window._tiIsInterState;
+    const snapRows = Array.from(el('tiItemBody').querySelectorAll('tr')).map(tr => {
+      const tds = tr.querySelectorAll('td');
+      const parseNum = cell => parseFloat((cell?.textContent || '').replace(/[^0-9.]/g, '')) || 0;
+      const qty = parseNum(tds[3]);
+      const taxable = parseNum(tr.querySelector('.ti-cell-taxable'));
+      const cgstCol = parseNum(tr.querySelector('.ti-cell-cgst'));
+      const sgstCol = parseNum(tr.querySelector('.ti-cell-sgst'));
+      const total = parseNum(tr.querySelector('.ti-cell-total'));
+      return {
+        desc: tds[1]?.innerText?.trim() || '',
+        hsn: tds[2]?.textContent?.trim() || '',
+        qty: qty || 1,
+        taxable,
+        cgst: isInter ? 0 : cgstCol,
+        sgst: isInter ? 0 : sgstCol,
+        igst: isInter ? cgstCol : 0,
+        total
+      };
+    });
+    caSnapshot = {
+      isInterState: isInter,
+      placeOfSupply: txt('tiPlaceOfSupply'),
+      buyerGst: (txt('tiBillGst') || val('clientGst')).replace(/^[–-]$/, '').trim(),
+      buyerName: (txt('tiBillName') || val('clientName')).trim(),
+      rows: snapRows
+    };
+  }
+
   return {
     invInputNo: val('invInputNo'),
     invInputDate: val('invInputDate'),
@@ -4817,6 +4866,7 @@ function collectFinalInvoiceState() {
     invIncludeHandover: chk('invIncludeHandover'),
     invIncludeTraining: chk('invIncludeTraining'),
     invIncludeAnnexure: chk('invIncludeAnnexure'),
+    invMarkAsInvoiced: chk('invMarkAsInvoiced') || el('dealStatus')?.value === 'Invoiced',
     invShowAdvance: chk('invShowAdvance'),
     invInputAdv: val('invInputAdv'),
     tiSigName: txt('tiSigName'),
@@ -4842,7 +4892,8 @@ function collectFinalInvoiceState() {
     manualAnnexureItems: window._manualAnnexureItems || [],
     importedDevices: window._importedDevices || [],
     usingTallyItems: !!window._tiUsingTallyItems,
-    customRows
+    customRows,
+    caSnapshot
   };
 }
 
@@ -4871,6 +4922,7 @@ function restoreFinalInvoiceState(inv) {
   setC('invIncludeHandover', inv.invIncludeHandover !== undefined ? inv.invIncludeHandover : true);
   setC('invIncludeTraining', inv.invIncludeTraining !== undefined ? inv.invIncludeTraining : true);
   setC('invIncludeAnnexure', inv.invIncludeAnnexure !== undefined ? inv.invIncludeAnnexure : true);
+  setC('invMarkAsInvoiced', !!(inv.invMarkAsInvoiced || el('dealStatus')?.value === 'Invoiced'));
   setC('invShowAdvance', inv.invShowAdvance);
   setV('invInputAdv', inv.invInputAdv);
 
@@ -4938,17 +4990,39 @@ function saveFinalizedInvoice() {
     return;
   }
 
+  const isCaFinal = !!document.getElementById('invMarkAsInvoiced')?.checked;
   const statusSel = document.getElementById('dealStatus');
-  if (statusSel && (statusSel.value === 'Pending' || statusSel.value === 'Active Option')) {
-    statusSel.value = 'Closed Won';
+  if (statusSel) {
+    if (isCaFinal) {
+      statusSel.value = 'Invoiced';
+      onDealStatusChange();
+    } else if (statusSel.value === 'Pending' || statusSel.value === 'Active Option') {
+      statusSel.value = 'Closed Won';
+      onDealStatusChange();
+    }
   }
 
   const invNo = (document.getElementById('invInputNo')?.value || '1').trim();
+  const qRef = (document.getElementById('quoteRef')?.value || '').trim();
+  if (qRef && typeof getWorkflowForQuote === 'function' && typeof saveWorkflowForQuote === 'function') {
+    const wf = getWorkflowForQuote(qRef);
+    const todayIso = new Date().toISOString().split('T')[0];
+    const instDate = (document.getElementById('invInputInstDate')?.value || '').trim();
+    const invDate = (document.getElementById('invInputDate')?.value || todayIso).trim();
+    if (instDate && !wf.stages.installCompleted.done) {
+      wf.stages.installCompleted = { done: true, date: instDate };
+    }
+    if (isCaFinal) {
+      wf.stages.invoiceSubmitted = { done: true, date: invDate };
+    }
+    saveWorkflowForQuote(qRef, wf, false);
+  }
   if (typeof saveQuote === 'function') {
     saveQuote();
   }
   if (typeof showToast === 'function') {
-    showToast(`Saving Finalized Tax Invoice #${invNo} to Google Sheets (accessible to anyone)...`, 'success', 3500);
+    const label = isCaFinal ? 'Final Invoiced (Included in CA GST Report)' : 'Draft Invoice (Closed Won)';
+    showToast(`Saved Tax Invoice #${invNo} as ${label}.`, 'success', 3500);
   }
 }
 
@@ -4981,6 +5055,7 @@ function resetTaxInvoice(skipConfirm = false) {
   if (el('invIncludeHandover')) el('invIncludeHandover').checked = true;
   if (el('invIncludeTraining')) el('invIncludeTraining').checked = true;
   if (el('invIncludeAnnexure')) el('invIncludeAnnexure').checked = true;
+  if (el('invMarkAsInvoiced'))  el('invMarkAsInvoiced').checked = false;
 
   [
     'invInputWarrHw', 'invInputWarrTv', 'invInputCmc',
@@ -5259,6 +5334,7 @@ async function importInstallationPdf(event) {
 
     window._importedDevices = devices;
     if (el('invIncludeAnnexure')) el('invIncludeAnnexure').checked = true;
+  if (el('invMarkAsInvoiced'))  el('invMarkAsInvoiced').checked = false;
     updateTaxInvoiceView();
 
     if (typeof showToast === 'function') {
@@ -5300,7 +5376,11 @@ function filterDashboardQuotes() {
   } else if (tab === 'pending') {
     list = list.filter(q => q.status === 'Pending' || q.status === 'Active Option');
   } else if (tab === 'won') {
-    list = list.filter(q => q.status === 'Closed Won');
+    list = list.filter(q => q.status === 'Closed Won' || q.status === 'Invoiced');
+  } else if (tab === 'invoiced') {
+    list = list.filter(q => q.status === 'Invoiced');
+  } else if (tab === 'followups') {
+    list = list.filter(q => (q._wfSummary?.dueCount || 0) > 0 && q.status !== 'Revised' && q.status !== 'Closed Lost');
   } else if (tab === 'lost') {
     list = list.filter(q => q.status === 'Closed Lost');
   } else if (tab === 'revised') {
@@ -5394,11 +5474,15 @@ function renderDashboardTable(list) {
           <option value="Pending" ${st === 'Pending' ? 'selected' : ''}>⏳ Pending</option>
           <option value="Active Option" ${st === 'Active Option' ? 'selected' : ''}>🔀 Active Option</option>
           <option value="Closed Won" ${st === 'Closed Won' ? 'selected' : ''}>🏆 Closed Won</option>
+          <option value="Invoiced" ${st === 'Invoiced' ? 'selected' : ''}>🧾 Invoiced</option>
           <option value="Closed Lost" ${st === 'Closed Lost' ? 'selected' : ''}>❌ Closed Lost</option>
           <option value="Revised" ${st === 'Revised' ? 'selected' : ''}>🔄 Revised</option>
         </select>
       </td>
       <td style="text-align: right; white-space:nowrap;">
+        <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 8px; font-size: 0.72rem; font-weight:600; margin-right:4px; border:1px solid ${(q._wfSummary?.dueCount || 0) > 0 ? '#fca5a5; background:#fef2f2; color:#b91c1c;' : 'var(--border); color:#334155;'}" onclick="openWorkflowModal('${q.quoteRef}')" title="Open Workflow &amp; 1M/3M/9M/1Y Follow-up Tracker">
+          ${(q._wfSummary?.dueCount || 0) > 0 ? `🔔 ${q._wfSummary.nextLabel}` : `📋 ${q._wfSummary?.doneCount || 0}/5`}
+        </button>
         <button class="btn btn-sm btn-ghost" style="padding: 4px 10px; font-size: 0.76rem; color: var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}')">
           <i data-lucide="folder-open" size="13"></i> Open
         </button>
@@ -5428,9 +5512,9 @@ function changeQuoteStatus(event, quoteRef, refreshGroupKey) {
     if (currentItem) currentItem.status = newStatus;
   }
 
-  // If ANY version/option is closed as Closed Won, check for competing active options for this client
+  // If ANY version/option is closed as Closed Won or Invoiced, check for competing active options for this client
   let retireOthers = false;
-  if (newStatus === 'Closed Won' && currentItem) {
+  if ((newStatus === 'Closed Won' || newStatus === 'Invoiced') && currentItem) {
     const otherActive = (currentItem.groupQuotes || []).filter(o =>
       o.quoteRef !== quoteRef && (o.status === 'Pending' || o.status === 'Active Option' || !o.status)
     );
@@ -5528,6 +5612,7 @@ function showRevisionHistory(groupKey) {
           <option value="Pending" ${st === 'Pending' ? 'selected' : ''}>⏳ Pending</option>
           <option value="Active Option" ${st === 'Active Option' ? 'selected' : ''}>🔀 Active Option</option>
           <option value="Closed Won" ${st === 'Closed Won' ? 'selected' : ''}>🏆 Closed Won</option>
+          <option value="Invoiced" ${st === 'Invoiced' ? 'selected' : ''}>🧾 Invoiced</option>
           <option value="Closed Lost" ${st === 'Closed Lost' ? 'selected' : ''}>❌ Closed Lost</option>
           <option value="Revised" ${st === 'Revised' ? 'selected' : ''}>🔄 Revised</option>
         </select>
@@ -5582,4 +5667,684 @@ function loadQuoteFromDashboard(event, ref, fromRevisionModal = false) {
       console.error('Error loading quote:', err);
       alert('Error loading quote: ' + (err?.message || 'Network error'));
     });
+}
+
+// ─── CA / GST BILLING RECORD & REPORT GENERATOR ──────────────────────────────
+function openCaReportModal() {
+  const modal = document.getElementById('caReportModal');
+  if (!modal) return;
+  renderCaReport();
+  modal.classList.add('open');
+}
+
+function closeCaReportModal() {
+  const modal = document.getElementById('caReportModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function onCaPeriodPresetChange() {
+  const preset = document.getElementById('caPeriodPreset')?.value || 'all';
+  const customWrap = document.getElementById('caCustomDates');
+  if (customWrap) customWrap.style.display = (preset === 'custom') ? 'flex' : 'none';
+  renderCaReport();
+}
+
+function _getCaDateBounds() {
+  const preset = document.getElementById('caPeriodPreset')?.value || 'all';
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const iso = d => d.toISOString().split('T')[0];
+
+  if (preset === 'this_month') {
+    return { from: iso(new Date(y, m, 1)), to: iso(new Date(y, m + 1, 0)) };
+  }
+  if (preset === 'last_month') {
+    return { from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) };
+  }
+  if (preset === 'this_fy') {
+    const fyStartYear = (m >= 3) ? y : (y - 1);
+    return { from: `${fyStartYear}-04-01`, to: `${fyStartYear + 1}-03-31` };
+  }
+  if (preset === 'custom') {
+    return {
+      from: document.getElementById('caDateFrom')?.value || '',
+      to: document.getElementById('caDateTo')?.value || ''
+    };
+  }
+  return { from: '', to: '' };
+}
+
+function buildCaReportData() {
+  const quotes = window.enrichedDashboardQuotes || [];
+  const includeDrafts = !!document.getElementById('caIncludeDrafts')?.checked;
+  const { from, to } = _getCaDateBounds();
+
+  const salesRows = [];
+  const hsnMap = {};
+
+  quotes.forEach(q => {
+    const st = q.status || 'Pending';
+    const isFinalInvoiced = (st === 'Invoiced') || !!q.finalInvoice?.invMarkAsInvoiced;
+    const isDraftWon = (st === 'Closed Won') && !isFinalInvoiced;
+
+    if (!isFinalInvoiced && !(includeDrafts && isDraftWon)) return;
+
+    const inv = q.finalInvoice || {};
+    const invDate = (inv.invInputDate || (q.date ? q.date.split('T')[0] : '') || '').trim();
+    if (from && invDate && invDate < from) return;
+    if (to && invDate && invDate > to) return;
+
+    const invNo = (inv.invInputNo || q.quoteRef || '—').trim();
+    const buyerName = (inv.caSnapshot?.buyerName || q.clientName || 'Client').trim();
+    const buyerGst = (inv.caSnapshot?.buyerGst || q.clientGst || '').replace(/^[–-]$/, '').trim().toUpperCase();
+    const isB2B = /^[0-9]{2}[A-Z0-9]{10,13}$/.test(buyerGst);
+    const clientState = (q.clientState || '').trim();
+    const isInterState = inv.caSnapshot?.isInterState !== undefined
+      ? !!inv.caSnapshot.isInterState
+      : (buyerGst ? !buyerGst.startsWith('32') : (clientState && clientState.toLowerCase() !== 'kerala'));
+
+    const placeOfSupply = (inv.caSnapshot?.placeOfSupply || (isInterState ? (clientState || 'Inter-State') : 'Kerala (Code: 32)')).trim();
+
+    // Extract line items (prefer saved caSnapshot, else fallback to customRows/bomData)
+    let lineRows = Array.isArray(inv.caSnapshot?.rows) && inv.caSnapshot.rows.length > 0
+      ? inv.caSnapshot.rows
+      : null;
+
+    if (!lineRows) {
+      const srcItems = (Array.isArray(inv.customRows) && inv.customRows.length > 0)
+        ? inv.customRows
+        : (Array.isArray(q.bomData) ? q.bomData : []);
+
+      lineRows = srcItems.filter(it => (parseFloat(it.qty) || 0) > 0).map(it => {
+        const qty = parseFloat(it.qty) || 1;
+        const rate = parseFloat(it.rate) || 0;
+        const discPct = parseFloat(it.discPct) || 0;
+        const taxable = Math.round(qty * rate * (1 - discPct / 100) * 100) / 100;
+        const cgst = isInterState ? 0 : Math.round(taxable * 0.09 * 100) / 100;
+        const sgst = isInterState ? 0 : Math.round(taxable * 0.09 * 100) / 100;
+        const igst = isInterState ? Math.round(taxable * 0.18 * 100) / 100 : 0;
+        const official = (typeof getOfficialInvoiceItem === 'function')
+          ? getOfficialInvoiceItem(it.desc || it.name, it.code || '', it.hsn || '')
+          : { name: it.desc || it.name || 'Item', hsn: it.hsn || '85365090' };
+        return {
+          desc: official.name,
+          hsn: official.hsn,
+          qty,
+          taxable,
+          cgst,
+          sgst,
+          igst,
+          total: taxable + cgst + sgst + igst
+        };
+      });
+    }
+
+    let invTaxable = 0, invCgst = 0, invSgst = 0, invIgst = 0, invTotal = 0;
+    if (lineRows.length > 0) {
+      lineRows.forEach(r => {
+        invTaxable += r.taxable || 0;
+        invCgst += r.cgst || 0;
+        invSgst += r.sgst || 0;
+        invIgst += r.igst || 0;
+        invTotal += r.total || 0;
+
+        const hsn = (r.hsn || '85365090').trim();
+        if (!hsnMap[hsn]) {
+          hsnMap[hsn] = {
+            hsn,
+            desc: r.desc || 'Goods / Services',
+            uom: 'NOS',
+            qty: 0,
+            taxable: 0,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            totalTax: 0
+          };
+        }
+        hsnMap[hsn].qty += (r.qty || 0);
+        hsnMap[hsn].taxable += (r.taxable || 0);
+        hsnMap[hsn].cgst += (r.cgst || 0);
+        hsnMap[hsn].sgst += (r.sgst || 0);
+        hsnMap[hsn].igst += (r.igst || 0);
+        hsnMap[hsn].totalTax += ((r.cgst || 0) + (r.sgst || 0) + (r.igst || 0));
+      });
+    } else {
+      invTotal = parseFloat(q.totalAmount) || 0;
+      invTaxable = Math.round((invTotal / 1.18) * 100) / 100;
+      const tax = Math.round((invTotal - invTaxable) * 100) / 100;
+      if (isInterState) invIgst = tax;
+      else {
+        invCgst = Math.round((tax / 2) * 100) / 100;
+        invSgst = Math.round((tax - invCgst) * 100) / 100;
+      }
+    }
+
+    salesRows.push({
+      invNo,
+      invDate,
+      buyerName,
+      buyerGst: buyerGst || '—',
+      type: isB2B ? 'B2B' : 'B2C',
+      placeOfSupply,
+      rcm: 'No',
+      taxable: invTaxable,
+      cgst: invCgst,
+      sgst: invSgst,
+      igst: invIgst,
+      total: invTotal,
+      poRef: (inv.invInputPo || q.poRef || '—').trim(),
+      quoteRef: q.quoteRef,
+      isDraft: !isFinalInvoiced
+    });
+  });
+
+  // Sort by invoice date ascending, then numeric invoice no ascending
+  salesRows.sort((a, b) => {
+    const dc = (a.invDate || '').localeCompare(b.invDate || '');
+    if (dc !== 0) return dc;
+    return String(a.invNo).localeCompare(String(b.invNo), undefined, { numeric: true });
+  });
+
+  const hsnRows = Object.values(hsnMap).sort((a, b) => a.hsn.localeCompare(b.hsn));
+  return { salesRows, hsnRows };
+}
+
+function renderCaReport() {
+  const { salesRows, hsnRows } = buildCaReportData();
+  const salesBody = document.getElementById('caSalesBody');
+  const hsnBody = document.getElementById('caHsnBody');
+  const cardsEl = document.getElementById('caSummaryCards');
+  const auditEl = document.getElementById('caAuditBanner');
+  if (!salesBody || !hsnBody) return;
+
+  let totTaxable = 0, totCgst = 0, totSgst = 0, totIgst = 0, totGross = 0;
+  salesRows.forEach(r => {
+    totTaxable += r.taxable;
+    totCgst += r.cgst;
+    totSgst += r.sgst;
+    totIgst += r.igst;
+    totGross += r.total;
+  });
+
+  // Check duplicate / missing numeric invoice numbers among finalized invoices
+  const seen = new Map();
+  const duplicates = [];
+  const nums = [];
+  salesRows.filter(r => !r.isDraft).forEach(r => {
+    seen.set(r.invNo, (seen.get(r.invNo) || 0) + 1);
+    if (seen.get(r.invNo) === 2) duplicates.push(r.invNo);
+    const n = parseInt(String(r.invNo).replace(/\D/g, ''), 10);
+    if (!isNaN(n) && n > 0) nums.push(n);
+  });
+  nums.sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 1; i < nums.length; i++) {
+    for (let g = nums[i - 1] + 1; g < nums[i]; g++) gaps.push(g);
+  }
+
+  if (auditEl) {
+    if (salesRows.length === 0) {
+      auditEl.style.display = 'block';
+      auditEl.style.background = '#fffbeb';
+      auditEl.style.border = '1px solid #fcd34d';
+      auditEl.style.color = '#92400e';
+      auditEl.innerHTML = 'No <strong>Invoiced</strong> records found for this period. Mark finalized quotes as <strong>Invoiced</strong> (or check <em>Final / Invoiced (For CA)</em> in the Tax Invoice toolbar) to include them here.';
+    } else if (duplicates.length > 0 || gaps.length > 0) {
+      auditEl.style.display = 'block';
+      auditEl.style.background = '#fef2f2';
+      auditEl.style.border = '1px solid #fca5a5';
+      auditEl.style.color = '#991b1b';
+      const msgs = [];
+      if (duplicates.length > 0) msgs.push(`Duplicate Invoice No(s): <strong>${duplicates.join(', ')}</strong>`);
+      if (gaps.length > 0) msgs.push(`Missing Invoice Sequence No(s): <strong>${gaps.slice(0, 10).join(', ')}${gaps.length > 10 ? '...' : ''}</strong>`);
+      auditEl.innerHTML = `⚠️ <strong>CA Sequence Check:</strong> ${msgs.join(' &nbsp;|&nbsp; ')}`;
+    } else {
+      auditEl.style.display = 'block';
+      auditEl.style.background = '#ecfdf5';
+      auditEl.style.border = '1px solid #6ee7b7';
+      auditEl.style.color = '#065f46';
+      auditEl.innerHTML = `✅ <strong>CA Sequence Check Passed:</strong> ${salesRows.length} invoice(s) with no duplicate or missing invoice numbers.`;
+    }
+  }
+
+  if (cardsEl) {
+    const card = (lbl, val, clr) => `
+      <div style="background:#fff; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+        <div style="font-size:0.7rem; color:#64748b; text-transform:uppercase; font-weight:600;">${lbl}</div>
+        <div style="font-size:1.05rem; font-weight:700; color:${clr}; margin-top:2px;">${val}</div>
+      </div>`;
+    cardsEl.innerHTML =
+      card('Invoices Count', salesRows.length, 'var(--brand-navy)') +
+      card('Total Taxable Value', '₹' + fmt(totTaxable), '#1e293b') +
+      card('CGST + SGST (9%+9%)', '₹' + fmt(totCgst + totSgst), '#0369a1') +
+      card('IGST (18%)', '₹' + fmt(totIgst), '#7c3aed') +
+      card('Total Invoice Value', '₹' + fmt(totGross), '#15803d');
+  }
+
+  salesBody.innerHTML = '';
+  if (salesRows.length === 0) {
+    salesBody.innerHTML = '<tr><td colspan="12" style="padding:18px; text-align:center; color:#64748b;">No invoices in selected period.</td></tr>';
+  } else {
+    salesRows.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.style.borderBottom = '1px solid #e2e8f0';
+      const draftTag = r.isDraft ? ' <span style="background:#fef3c7;color:#92400e;font-size:0.64rem;padding:1px 5px;border-radius:4px;font-weight:700;">DRAFT</span>' : '';
+      tr.innerHTML = `
+        <td style="padding:5px 8px; font-weight:700; color:var(--brand-navy);">${r.invNo}${draftTag}</td>
+        <td style="padding:5px 8px; white-space:nowrap;">${r.invDate || '—'}</td>
+        <td style="padding:5px 8px; font-weight:600;">${r.buyerName}</td>
+        <td style="padding:5px 8px; font-family:Consolas, monospace;">${r.buyerGst}</td>
+        <td style="padding:5px 8px;">${r.type}</td>
+        <td style="padding:5px 8px;">${r.placeOfSupply}</td>
+        <td style="padding:5px 8px; text-align:center;">${r.rcm}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(r.taxable)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(r.cgst)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(r.sgst)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(r.igst)}</td>
+        <td style="padding:5px 8px; text-align:right; font-weight:700;">${fmt(r.total)}</td>
+      `;
+      salesBody.appendChild(tr);
+    });
+    const totTr = document.createElement('tr');
+    totTr.style.background = '#f1f5f9';
+    totTr.style.fontWeight = '700';
+    totTr.innerHTML = `
+      <td colspan="7" style="padding:6px 8px; text-align:right;">TOTAL</td>
+      <td style="padding:6px 8px; text-align:right;">₹${fmt(totTaxable)}</td>
+      <td style="padding:6px 8px; text-align:right;">₹${fmt(totCgst)}</td>
+      <td style="padding:6px 8px; text-align:right;">₹${fmt(totSgst)}</td>
+      <td style="padding:6px 8px; text-align:right;">₹${fmt(totIgst)}</td>
+      <td style="padding:6px 8px; text-align:right; color:var(--brand-navy);">₹${fmt(totGross)}</td>
+    `;
+    salesBody.appendChild(totTr);
+  }
+
+  hsnBody.innerHTML = '';
+  if (hsnRows.length === 0) {
+    hsnBody.innerHTML = '<tr><td colspan="9" style="padding:18px; text-align:center; color:#64748b;">No HSN/SAC line items available.</td></tr>';
+  } else {
+    hsnRows.forEach(h => {
+      const tr = document.createElement('tr');
+      tr.style.borderBottom = '1px solid #e2e8f0';
+      tr.innerHTML = `
+        <td style="padding:5px 8px; font-family:Consolas, monospace; font-weight:700;">${h.hsn}</td>
+        <td style="padding:5px 8px;">${h.desc}</td>
+        <td style="padding:5px 8px; text-align:center;">${h.uom}</td>
+        <td style="padding:5px 8px; text-align:right; font-weight:600;">${h.qty}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(h.taxable)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(h.cgst)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(h.sgst)}</td>
+        <td style="padding:5px 8px; text-align:right;">${fmt(h.igst)}</td>
+        <td style="padding:5px 8px; text-align:right; font-weight:700;">${fmt(h.totalTax)}</td>
+      `;
+      hsnBody.appendChild(tr);
+    });
+  }
+}
+
+function exportCaReportCsv() {
+  const { salesRows, hsnRows } = buildCaReportData();
+  if (salesRows.length === 0) {
+    alert('No finalized invoices to export for the selected period.');
+    return;
+  }
+  const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [];
+  lines.push(['GENXIOT LLP - CA / GST OUTWARD SALES REGISTER'].map(esc).join(','));
+  lines.push(['Invoice No', 'Invoice Date', 'Customer Name', 'Buyer GSTIN', 'Supply Type', 'Place of Supply', 'Reverse Charge', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total Value', 'PO Ref', 'Quote Ref', 'Status'].map(esc).join(','));
+  salesRows.forEach(r => {
+    lines.push([
+      r.invNo, r.invDate, r.buyerName, r.buyerGst, r.type, r.placeOfSupply, r.rcm,
+      r.taxable.toFixed(2), r.cgst.toFixed(2), r.sgst.toFixed(2), r.igst.toFixed(2), r.total.toFixed(2),
+      r.poRef, r.quoteRef, r.isDraft ? 'DRAFT (Closed Won)' : 'INVOICED'
+    ].map(esc).join(','));
+  });
+  lines.push('');
+  lines.push(['HSN / SAC SUMMARY (GSTR-1 TABLE 12)'].map(esc).join(','));
+  lines.push(['HSN/SAC', 'Description', 'UOM', 'Total Qty', 'Taxable Value', 'CGST', 'SGST', 'IGST', 'Total Tax'].map(esc).join(','));
+  hsnRows.forEach(h => {
+    lines.push([
+      h.hsn, h.desc, h.uom, h.qty,
+      h.taxable.toFixed(2), h.cgst.toFixed(2), h.sgst.toFixed(2), h.igst.toFixed(2), h.totalTax.toFixed(2)
+    ].map(esc).join(','));
+  });
+
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `GenXIoT_CA_GST_Report_${new Date().toISOString().split('T')[0]}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function printCaReport() {
+  const modal = document.getElementById('caReportModal');
+  if (!modal) return;
+  const salesHtml = document.getElementById('caSalesBody')?.parentElement?.outerHTML || '';
+  const hsnHtml = document.getElementById('caHsnBody')?.parentElement?.outerHTML || '';
+  const win = window.open('', '_blank', 'width=1000,height=750');
+  if (!win) { alert('Please allow pop-ups to print the CA Report.'); return; }
+  win.document.write(`<!DOCTYPE html><html><head><title>GenXIoT LLP - CA GST Report</title>
+    <style>body{font-family:Arial,sans-serif;padding:20px;color:#0f172a;font-size:12px;}
+    h2{margin:0 0 4px;} h3{margin:16px 0 6px;font-size:13px;text-transform:uppercase;}
+    table{width:100%;border-collapse:collapse;font-size:11px;} th,td{border:1px solid #cbd5e1;padding:5px 7px;}
+    th{background:#f1f5f9;} @media print{button{display:none;}}</style></head><body>
+    <h2>GENXIOT LLP — CA / GST Billing Record</h2>
+    <div style="color:#475569;margin-bottom:12px;">GSTIN: 32ABDFG7210J1ZP &nbsp;|&nbsp; Generated: ${new Date().toLocaleDateString('en-IN')}</div>
+    <h3>1. Outward Supplies — Sales Register</h3>${salesHtml}
+    <h3>2. HSN / SAC Summary (GSTR-1 Table 12)</h3>${hsnHtml}
+    <script>window.onload=function(){window.print();};</script></body></html>`);
+  win.document.close();
+}
+
+// ─── DEAL WORKFLOW & 1M / 3M / 9M / 1Y FOLLOW-UP REMINDERS ───────────────────
+const WF_STAGES_META = [
+  { key: 'qtnSubmitted',     label: '1. Qtn Submitted',        icon: '📄' },
+  { key: 'advReceived',      label: '2. Advance Received',     icon: '💰' },
+  { key: 'installCompleted', label: '3. Installation Completed', icon: '🛠️' },
+  { key: 'invoiceSubmitted', label: '4. Invoice Submitted',    icon: '🧾' },
+  { key: 'paymentReceived',  label: '5. Payment Received',     icon: '✅' }
+];
+
+const WF_REMINDERS_META = [
+  { key: 'm1', months: 1,  label: '1 Month Follow-up',  hint: 'Post-install initial check-in' },
+  { key: 'm3', months: 3,  label: '3 Month Follow-up',  hint: 'Clinical usage & feedback' },
+  { key: 'm9', months: 9,  label: '9 Month Follow-up',  hint: 'Pre-warranty expiry / AMC pitch' },
+  { key: 'y1', months: 12, label: '1 Year Follow-up',   hint: 'Warranty / AMC-CMC renewal' }
+];
+
+function getLocalWorkflowOverrides() {
+  try {
+    return JSON.parse(localStorage.getItem('genxiot_workflow_v1') || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function _createDefaultWorkflow(quoteObj) {
+  const st = quoteObj?.status || '';
+  const invDate = (quoteObj?.finalInvoice?.invInputDate || '').trim();
+  const instDate = (quoteObj?.finalInvoice?.invInputInstDate || '').trim();
+  const qDate = (quoteObj?.date ? String(quoteObj.date).split('T')[0] : '') || '';
+  return {
+    stages: {
+      qtnSubmitted:     { done: !!qDate, date: qDate },
+      advReceived:      { done: false, date: '' },
+      installCompleted: { done: !!instDate, date: instDate },
+      invoiceSubmitted: { done: st === 'Invoiced' || !!quoteObj?.finalInvoice?.invMarkAsInvoiced, date: invDate },
+      paymentReceived:  { done: false, date: '' }
+    },
+    reminders: {
+      m1: { done: false, doneDate: '' },
+      m3: { done: false, doneDate: '' },
+      m9: { done: false, doneDate: '' },
+      y1: { done: false, doneDate: '' }
+    },
+    notes: '',
+    updatedAt: 0
+  };
+}
+
+function _mergeWorkflow(base, override) {
+  const res = _createDefaultWorkflow(null);
+  const src = [base, override].filter(Boolean);
+  src.forEach(s => {
+    if (s.stages) {
+      WF_STAGES_META.forEach(m => {
+        if (s.stages[m.key]) res.stages[m.key] = { ...res.stages[m.key], ...s.stages[m.key] };
+      });
+    }
+    if (s.reminders) {
+      WF_REMINDERS_META.forEach(r => {
+        if (s.reminders[r.key]) res.reminders[r.key] = { ...res.reminders[r.key], ...s.reminders[r.key] };
+      });
+    }
+    if (s.notes !== undefined) res.notes = s.notes;
+    if (s.updatedAt) res.updatedAt = s.updatedAt;
+  });
+  return res;
+}
+
+function getWorkflowForQuote(quoteRef) {
+  const ref = (quoteRef || '').trim();
+  const localMap = getLocalWorkflowOverrides();
+  const dashObj = (window.enrichedDashboardQuotes || []).find(q => q.quoteRef === ref) || null;
+  const base = _createDefaultWorkflow(dashObj);
+  const savedFromQuote = dashObj?.workflow || (ref === (document.getElementById('quoteRef')?.value || '').trim() ? window._currentQuoteWorkflow : null);
+  const localOv = ref ? localMap[ref] : null;
+
+  if (savedFromQuote && localOv) {
+    return (localOv.updatedAt || 0) >= (savedFromQuote.updatedAt || 0)
+      ? _mergeWorkflow(base, _mergeWorkflow(savedFromQuote, localOv))
+      : _mergeWorkflow(base, savedFromQuote);
+  }
+  return _mergeWorkflow(base, localOv || savedFromQuote);
+}
+
+function syncRestoredWorkflow(quoteRef, remoteWf) {
+  window._currentQuoteWorkflow = remoteWf ? _mergeWorkflow(_createDefaultWorkflow(null), remoteWf) : null;
+  if (quoteRef && remoteWf) {
+    const localMap = getLocalWorkflowOverrides();
+    if (!localMap[quoteRef] || (remoteWf.updatedAt || 0) > (localMap[quoteRef].updatedAt || 0)) {
+      localMap[quoteRef] = remoteWf;
+      localStorage.setItem('genxiot_workflow_v1', JSON.stringify(localMap));
+    }
+  }
+}
+
+function saveWorkflowForQuote(quoteRef, wf, refreshDash = true) {
+  if (!quoteRef) return;
+  wf.updatedAt = Date.now();
+  const localMap = getLocalWorkflowOverrides();
+  localMap[quoteRef] = wf;
+  localStorage.setItem('genxiot_workflow_v1', JSON.stringify(localMap));
+
+  if ((document.getElementById('quoteRef')?.value || '').trim() === quoteRef) {
+    window._currentQuoteWorkflow = wf;
+  }
+  if (Array.isArray(window.allDashboardQuotes)) {
+    const rawQ = window.allDashboardQuotes.find(q => q.quoteRef === quoteRef);
+    if (rawQ) rawQ.workflow = wf;
+  }
+  if (refreshDash && Array.isArray(window.allDashboardQuotes) && window.allDashboardQuotes.length > 0) {
+    renderDashboard(window.allDashboardQuotes);
+  }
+}
+
+function _addMonthsIso(isoDate, months) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1 + months, d);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function computeWorkflowSummary(quoteObj) {
+  const wf = getWorkflowForQuote(quoteObj.quoteRef);
+  let doneCount = 0;
+  WF_STAGES_META.forEach(s => { if (wf.stages[s.key]?.done) doneCount++; });
+
+  const anchorDate =
+    (wf.stages.installCompleted?.done && wf.stages.installCompleted?.date) ||
+    (wf.stages.invoiceSubmitted?.done && wf.stages.invoiceSubmitted?.date) ||
+    (quoteObj.finalInvoice?.invInputInstDate || '').trim() ||
+    (quoteObj.finalInvoice?.invInputDate || '').trim() ||
+    '';
+
+  const todayIso = new Date().toISOString().split('T')[0];
+  const todayMs = new Date(todayIso).getTime();
+  let dueCount = 0;
+  let nextLabel = '';
+
+  const reminderItems = WF_REMINDERS_META.map(r => {
+    const rState = wf.reminders[r.key] || { done: false, doneDate: '' };
+    const dueDate = anchorDate ? _addMonthsIso(anchorDate, r.months) : '';
+    let state = 'unscheduled';
+    let diffDays = 0;
+    if (rState.done) {
+      state = 'done';
+    } else if (dueDate) {
+      diffDays = Math.round((new Date(dueDate).getTime() - todayMs) / 86400000);
+      if (diffDays < 0) state = 'overdue';
+      else if (diffDays <= 7) state = 'due_soon';
+      else state = 'upcoming';
+
+      if (state === 'overdue' || state === 'due_soon') {
+        dueCount++;
+        if (!nextLabel) nextLabel = r.key.toUpperCase() + (state === 'overdue' ? ' Overdue' : ' Due');
+      }
+    }
+    return { ...r, ...rState, dueDate, state, diffDays };
+  });
+
+  return { wf, doneCount, anchorDate, dueCount, nextLabel, reminderItems };
+}
+
+window._activeWorkflowQuoteRef = null;
+
+function openCurrentQuoteWorkflowModal() {
+  const ref = (document.getElementById('quoteRef')?.value || '').trim();
+  if (!ref) {
+    alert('Please generate or open a Quote Ref first.');
+    return;
+  }
+  openWorkflowModal(ref);
+}
+
+function openWorkflowModal(quoteRef) {
+  const modal = document.getElementById('workflowModal');
+  if (!modal) return;
+  window._activeWorkflowQuoteRef = quoteRef;
+  renderWorkflowModal();
+  modal.classList.add('open');
+}
+
+function closeWorkflowModal() {
+  const modal = document.getElementById('workflowModal');
+  if (modal) modal.classList.remove('open');
+}
+
+function renderWorkflowModal() {
+  const ref = window._activeWorkflowQuoteRef;
+  if (!ref) return;
+  const dashObj = (window.enrichedDashboardQuotes || []).find(q => q.quoteRef === ref) || { quoteRef: ref };
+  const summary = computeWorkflowSummary(dashObj);
+  const { wf, anchorDate, reminderItems } = summary;
+
+  const titleEl = document.getElementById('wfModalTitle');
+  const subEl = document.getElementById('wfModalSub');
+  const clientName = dashObj.clientName || document.getElementById('clientName')?.value || 'Client';
+  if (titleEl) titleEl.textContent = `📋 Workflow & Follow-ups — ${clientName}`;
+  if (subEl) subEl.textContent = `Quote Ref: ${ref} · ${summary.doneCount}/5 milestones completed`;
+
+  const stagesEl = document.getElementById('wfStagesList');
+  if (stagesEl) {
+    stagesEl.innerHTML = WF_STAGES_META.map(m => {
+      const st = wf.stages[m.key] || { done: false, date: '' };
+      return `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 10px; border:1px solid ${st.done ? '#86efac' : '#e2e8f0'}; background:${st.done ? '#f0fdf4' : '#f8fafc'}; border-radius:8px;">
+          <label style="margin:0; display:flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; font-size:0.82rem; color:${st.done ? '#166534' : '#1e293b'}; flex:1;">
+            <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleWorkflowStage('${m.key}', this.checked)" style="width:auto;">
+            <span>${m.icon} ${m.label}</span>
+          </label>
+          <input type="date" value="${st.date || ''}" onchange="updateWorkflowStageDate('${m.key}', this.value)" style="width:138px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:5px; font-size:0.75rem;">
+        </div>
+      `;
+    }).join('');
+  }
+
+  const anchorEl = document.getElementById('wfAnchorInfo');
+  if (anchorEl) {
+    anchorEl.textContent = anchorDate
+      ? `Scheduled from: ${anchorDate}`
+      : 'Mark Installation Completed or Invoice Submitted with a date to schedule reminders';
+  }
+
+  const remEl = document.getElementById('wfRemindersList');
+  if (remEl) {
+    remEl.innerHTML = reminderItems.map(r => {
+      let badge = '<span style="color:#64748b;font-size:0.7rem;">Waiting for Install/Invoice date</span>';
+      let border = '#e2e8f0', bg = '#f8fafc';
+      if (r.state === 'done') {
+        badge = `<span style="color:#15803d;font-weight:700;font-size:0.7rem;">✅ Done (${r.doneDate || ''})</span>`;
+        border = '#86efac'; bg = '#f0fdf4';
+      } else if (r.state === 'overdue') {
+        badge = `<span style="color:#b91c1c;font-weight:700;font-size:0.7rem;">🔴 Overdue by ${Math.abs(r.diffDays)}d (${r.dueDate})</span>`;
+        border = '#fca5a5'; bg = '#fef2f2';
+      } else if (r.state === 'due_soon') {
+        badge = `<span style="color:#c2410c;font-weight:700;font-size:0.7rem;">🟠 Due ${r.diffDays === 0 ? 'Today' : `in ${r.diffDays}d`} (${r.dueDate})</span>`;
+        border = '#fdba74'; bg = '#fff7ed';
+      } else if (r.state === 'upcoming') {
+        badge = `<span style="color:#0369a1;font-weight:600;font-size:0.7rem;">📅 ${r.dueDate}</span>`;
+      }
+      return `
+        <div style="padding:8px 10px; border:1px solid ${border}; background:${bg}; border-radius:8px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <div>
+            <div style="font-weight:700; font-size:0.78rem; color:#0f172a;">${r.label}</div>
+            <div style="font-size:0.68rem; color:#64748b;">${r.hint}</div>
+            <div style="margin-top:2px;">${badge}</div>
+          </div>
+          <label style="margin:0; display:flex; align-items:center; gap:4px; font-size:0.72rem; font-weight:600; cursor:pointer; white-space:nowrap;">
+            <input type="checkbox" ${r.done ? 'checked' : ''} onchange="toggleWorkflowReminder('${r.key}', this.checked)" style="width:auto;"> Done
+          </label>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const notesEl = document.getElementById('wfNotesInput');
+  if (notesEl) notesEl.value = wf.notes || '';
+}
+
+function toggleWorkflowStage(stageKey, checked) {
+  const ref = window._activeWorkflowQuoteRef;
+  if (!ref) return;
+  const wf = getWorkflowForQuote(ref);
+  const todayIso = new Date().toISOString().split('T')[0];
+  wf.stages[stageKey] = {
+    done: !!checked,
+    date: checked ? (wf.stages[stageKey]?.date || todayIso) : (wf.stages[stageKey]?.date || '')
+  };
+  saveWorkflowForQuote(ref, wf, true);
+  renderWorkflowModal();
+}
+
+function updateWorkflowStageDate(stageKey, dateVal) {
+  const ref = window._activeWorkflowQuoteRef;
+  if (!ref) return;
+  const wf = getWorkflowForQuote(ref);
+  wf.stages[stageKey] = {
+    done: !!dateVal || !!wf.stages[stageKey]?.done,
+    date: dateVal || ''
+  };
+  saveWorkflowForQuote(ref, wf, true);
+  renderWorkflowModal();
+}
+
+function toggleWorkflowReminder(remKey, checked) {
+  const ref = window._activeWorkflowQuoteRef;
+  if (!ref) return;
+  const wf = getWorkflowForQuote(ref);
+  const todayIso = new Date().toISOString().split('T')[0];
+  wf.reminders[remKey] = {
+    done: !!checked,
+    doneDate: checked ? todayIso : ''
+  };
+  saveWorkflowForQuote(ref, wf, true);
+  renderWorkflowModal();
+}
+
+function saveWorkflowNotes() {
+  const ref = window._activeWorkflowQuoteRef;
+  if (!ref) return;
+  const wf = getWorkflowForQuote(ref);
+  wf.notes = document.getElementById('wfNotesInput')?.value || '';
+  saveWorkflowForQuote(ref, wf, false);
 }
