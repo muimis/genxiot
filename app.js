@@ -5832,21 +5832,26 @@ function buildCaReportData() {
     const isFinalInvoiced = (st === 'Invoiced') || !!q.finalInvoice?.invMarkAsInvoiced;
     const isDraftWon = (st === 'Closed Won') && !isFinalInvoiced;
 
-    if (!isFinalInvoiced && !(includeDrafts && isDraftWon)) return;
-
     let inv = q.finalInvoice || {};
     if (typeof inv === 'string') {
       try { inv = JSON.parse(inv) || {}; } catch (e) { inv = {}; }
     }
+    const rawInvNo = String(inv.invInputNo || '').trim();
+    const hasExplicitInvNo = rawInvNo !== '';
+
+    // Strict CA rule: only Invoiced AND must have an Invoice Number (unless Include Drafts preview is checked)
+    if (!isFinalInvoiced && !(includeDrafts && isDraftWon)) return;
+    if (isFinalInvoiced && !hasExplicitInvNo && !includeDrafts) return;
+
     const rawDateStr = q.date ? String(q.date).split('T')[0] : '';
     const invDate = String(inv.invInputDate || rawDateStr || '').trim();
     if (from && invDate && invDate < from) return;
     if (to && invDate && invDate > to) return;
 
-    const invNo = String(inv.invInputNo || q.quoteRef || '—').trim();
+    const invNo = rawInvNo || `Pending (${q.quoteRef})`;
     const buyerName = String(inv.caSnapshot?.buyerName || q.clientName || 'Client').trim();
     const buyerGst = String(inv.caSnapshot?.buyerGst || q.clientGst || '').replace(/^[–-]$/, '').trim().toUpperCase();
-    const isB2B = /^[0-9]{2}[A-Z0-9]{10,13}$/.test(buyerGst);
+    const isB2B = /^[0-9]{2}[A-Z0-9]{13}$/.test(buyerGst);
     const clientState = String(q.clientState || '').trim();
     const isInterState = inv.caSnapshot?.isInterState !== undefined
       ? !!inv.caSnapshot.isInterState
@@ -5854,7 +5859,7 @@ function buildCaReportData() {
 
     const placeOfSupply = String(inv.caSnapshot?.placeOfSupply || (isInterState ? (clientState || 'Inter-State') : 'Kerala (Code: 32)')).trim();
 
-    // Extract line items (prefer saved caSnapshot, else fallback to customRows/bomData)
+    // Extract line items (prefer saved caSnapshot, else fallback to customRows/bomData + quote discount/CMC/shipping)
     let lineRows = Array.isArray(inv.caSnapshot?.rows) && inv.caSnapshot.rows.length > 0
       ? inv.caSnapshot.rows
       : null;
@@ -5864,14 +5869,22 @@ function buildCaReportData() {
       if (typeof parsedBom === 'string') {
         try { parsedBom = JSON.parse(parsedBom); } catch (e) { parsedBom = []; }
       }
-      const srcItems = (Array.isArray(inv.customRows) && inv.customRows.length > 0)
-        ? inv.customRows
-        : (Array.isArray(parsedBom) ? parsedBom : []);
+      const usingCustom = Array.isArray(inv.customRows) && inv.customRows.length > 0;
+      const srcItems = (usingCustom ? inv.customRows : (Array.isArray(parsedBom) ? parsedBom : []))
+        .filter(it => it && it.code !== '__SETTINGS__' && (parseFloat(it.qty) || 0) > 0);
 
-      lineRows = srcItems.filter(it => (parseFloat(it.qty) || 0) > 0).map(it => {
+      let effDiscPct = 0;
+      if (!usingCustom) {
+        const sub = srcItems.reduce((s, it) => s + ((parseFloat(it.qty) || 0) * (parseFloat(it.rate) || 0)), 0);
+        const dVal = Math.max(0, parseFloat(q.discVal) || 0);
+        if (q.discType === 'pct') effDiscPct = Math.min(100, dVal);
+        else if (q.discType === 'flat' && sub > 0) effDiscPct = (Math.min(dVal, sub) / sub) * 100;
+      }
+
+      lineRows = srcItems.map(it => {
         const qty = parseFloat(it.qty) || 1;
         const rate = parseFloat(it.rate) || 0;
-        const discPct = parseFloat(it.discPct) || 0;
+        const discPct = usingCustom ? (parseFloat(it.discPct) || 0) : effDiscPct;
         const taxable = Math.round(qty * rate * (1 - discPct / 100) * 100) / 100;
         const cgst = isInterState ? 0 : Math.round(taxable * 0.09 * 100) / 100;
         const sgst = isInterState ? 0 : Math.round(taxable * 0.09 * 100) / 100;
@@ -5887,9 +5900,31 @@ function buildCaReportData() {
           cgst,
           sgst,
           igst,
-          total: taxable + cgst + sgst + igst
+          total: Math.round((taxable + cgst + sgst + igst) * 100) / 100
         };
       });
+
+      if (!usingCustom) {
+        if (q.extWarrantyOpt === 'included') {
+          const hwSub = lineRows.reduce((s, r) => s + r.taxable, 0);
+          const extPct = Math.max(0, parseFloat(q.extWarrantyPct) || 0);
+          const cmcTax = Math.round(hwSub * (extPct / 100) * 100) / 100;
+          if (cmcTax > 0) {
+            const c = isInterState ? 0 : Math.round(cmcTax * 0.09 * 100) / 100;
+            const s = isInterState ? 0 : Math.round(cmcTax * 0.09 * 100) / 100;
+            const ig = isInterState ? Math.round(cmcTax * 0.18 * 100) / 100 : 0;
+            lineRows.push({ desc: 'Alamo AMC / CMC Service (Per Year)', hsn: '998313', qty: 1, taxable: cmcTax, cgst: c, sgst: s, igst: ig, total: Math.round((cmcTax + c + s + ig) * 100) / 100 });
+          }
+        }
+        const shipVal = parseFloat(q.shipping) || 0;
+        if (shipVal > 0) {
+          const shipTax = Math.round(shipVal * 100) / 100;
+          const c = isInterState ? 0 : Math.round(shipTax * 0.09 * 100) / 100;
+          const s = isInterState ? 0 : Math.round(shipTax * 0.09 * 100) / 100;
+          const ig = isInterState ? Math.round(shipTax * 0.18 * 100) / 100 : 0;
+          lineRows.push({ desc: 'Shipping & Handling Charges', hsn: '996799', qty: 1, taxable: shipTax, cgst: c, sgst: s, igst: ig, total: Math.round((shipTax + c + s + ig) * 100) / 100 });
+        }
+      }
     }
 
     let invTaxable = 0, invCgst = 0, invSgst = 0, invIgst = 0, invTotal = 0;
@@ -5935,17 +5970,18 @@ function buildCaReportData() {
 
     salesRows.push({
       invNo,
+      hasExplicitInvNo: !!rawInvNo,
       invDate,
       buyerName,
       buyerGst: buyerGst || '—',
       type: isB2B ? 'B2B' : 'B2C',
       placeOfSupply,
       rcm: 'No',
-      taxable: invTaxable,
-      cgst: invCgst,
-      sgst: invSgst,
-      igst: invIgst,
-      total: invTotal,
+      taxable: Math.round(invTaxable * 100) / 100,
+      cgst: Math.round(invCgst * 100) / 100,
+      sgst: Math.round(invSgst * 100) / 100,
+      igst: Math.round(invIgst * 100) / 100,
+      total: Math.round(invTotal * 100) / 100,
       poRef: String(inv.invInputPo || q.poRef || '—').trim(),
       quoteRef: q.quoteRef,
       isDraft: !isFinalInvoiced
@@ -5980,20 +6016,33 @@ function renderCaReport() {
     totGross += r.total;
   });
 
-  // Check duplicate / missing numeric invoice numbers among finalized invoices
+  // Check duplicate / missing numeric invoice numbers among finalized invoices (bounded O(N))
   const seen = new Map();
   const duplicates = [];
+  const missingInvNos = [];
   const nums = [];
   salesRows.filter(r => !r.isDraft).forEach(r => {
+    if (!r.hasExplicitInvNo) {
+      missingInvNos.push(r.quoteRef);
+      return;
+    }
     seen.set(r.invNo, (seen.get(r.invNo) || 0) + 1);
     if (seen.get(r.invNo) === 2) duplicates.push(r.invNo);
-    const n = parseInt(String(r.invNo).replace(/\D/g, ''), 10);
-    if (!isNaN(n) && n > 0) nums.push(n);
+    const numMatch = String(r.invNo).match(/(\d{1,5})$/);
+    if (numMatch) {
+      const n = parseInt(numMatch[1], 10);
+      if (!isNaN(n) && n > 0) nums.push(n);
+    }
   });
   nums.sort((a, b) => a - b);
   const gaps = [];
-  for (let i = 1; i < nums.length; i++) {
-    for (let g = nums[i - 1] + 1; g < nums[i]; g++) gaps.push(g);
+  for (let i = 1; i < nums.length && gaps.length < 10; i++) {
+    const diff = nums[i] - nums[i - 1];
+    if (diff > 1 && diff <= 25) {
+      for (let g = nums[i - 1] + 1; g < nums[i] && gaps.length < 10; g++) gaps.push(String(g));
+    } else if (diff > 25) {
+      gaps.push(`${nums[i - 1] + 1}–${nums[i] - 1}`);
+    }
   }
 
   if (auditEl) {
@@ -6003,14 +6052,15 @@ function renderCaReport() {
       auditEl.style.border = '1px solid #fcd34d';
       auditEl.style.color = '#92400e';
       auditEl.innerHTML = 'No <strong>Invoiced</strong> records found for this period. Mark finalized quotes as <strong>Invoiced</strong> (or check <em>Final / Invoiced (For CA)</em> in the Tax Invoice toolbar) to include them here.';
-    } else if (duplicates.length > 0 || gaps.length > 0) {
+    } else if (duplicates.length > 0 || gaps.length > 0 || missingInvNos.length > 0) {
       auditEl.style.display = 'block';
       auditEl.style.background = '#fef2f2';
       auditEl.style.border = '1px solid #fca5a5';
       auditEl.style.color = '#991b1b';
       const msgs = [];
+      if (missingInvNos.length > 0) msgs.push(`Invoice No not set on: <strong>${missingInvNos.join(', ')}</strong>`);
       if (duplicates.length > 0) msgs.push(`Duplicate Invoice No(s): <strong>${duplicates.join(', ')}</strong>`);
-      if (gaps.length > 0) msgs.push(`Missing Invoice Sequence No(s): <strong>${gaps.slice(0, 10).join(', ')}${gaps.length > 10 ? '...' : ''}</strong>`);
+      if (gaps.length > 0) msgs.push(`Missing Invoice Sequence No(s): <strong>${gaps.join(', ')}</strong>`);
       auditEl.innerHTML = `⚠️ <strong>CA Sequence Check:</strong> ${msgs.join(' &nbsp;|&nbsp; ')}`;
     } else {
       auditEl.style.display = 'block';
