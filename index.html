@@ -83,8 +83,8 @@
       </div>
     </div>
     
-    <div class="dashboard-content-grid">
-      <div class="chart-container">
+    <div class="dashboard-content-grid" id="dashContentGrid">
+      <div class="chart-container" id="dashChartContainer" style="display:none;">
         <div class="chart-header">
           <div>
             <h3 style="margin: 0;">Deal Value by Client</h3>
@@ -105,7 +105,10 @@
             <h3 style="margin: 0 0 2px 0;">Hospital Quotes & Pipeline</h3>
             <div class="table-sub">Manage quote lifecycle, revisions, and deal statuses</div>
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-ghost" id="btnToggleDashChart" style="border:1px solid var(--border); padding:6px 10px; border-radius:6px; font-size:0.78rem; font-weight:600; cursor:pointer; color:var(--brand-navy);" onclick="toggleDashboardChart()" title="Show or hide the Deal Value by Client chart">
+              📊 Show Graph
+            </button>
             <button type="button" class="btn btn-sm" style="background:#0f766e; color:#fff; border:none; padding:6px 12px; border-radius:6px; font-size:0.78rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:5px;" onclick="openCaReportModal()" title="Generate GST Sales Register &amp; HSN Summary for CA (Final Invoiced Bills Only)">
               <i data-lucide="file-spreadsheet" size="14"></i> CA / GST Report
             </button>
@@ -1741,7 +1744,7 @@
   </div><!-- /modal-wrap -->
 </div><!-- /modal-bg -->
 
-<script src="app.js?v=41"></script>
+<script src="app.js?v=42"></script>
 <script>
   lucide.createIcons();
 </script>

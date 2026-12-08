@@ -5361,6 +5361,22 @@ async function importInstallationPdf(event) {
 
 
 
+function toggleDashboardChart() {
+  const chartBox = document.getElementById('dashChartContainer');
+  const grid = document.getElementById('dashContentGrid');
+  const btn = document.getElementById('btnToggleDashChart');
+  if (!chartBox || !grid) return;
+
+  const isHidden = chartBox.style.display === 'none' || getComputedStyle(chartBox).display === 'none';
+  chartBox.style.display = isHidden ? 'flex' : 'none';
+  grid.classList.toggle('with-chart', isHidden);
+  if (btn) btn.textContent = isHidden ? '📊 Hide Graph' : '📊 Show Graph';
+
+  if (isHidden && typeof renderDashboardChart === 'function') {
+    setTimeout(() => renderDashboardChart(window.enrichedDashboardQuotes || []), 50);
+  }
+}
+
 function setDashboardTab(tabName) {
   window.currentDashboardTab = tabName;
   document.querySelectorAll('.filter-tab').forEach(b => {

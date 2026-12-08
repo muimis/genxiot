@@ -1630,12 +1630,17 @@ textarea {
 
 .dashboard-content-grid {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: 1fr;
   gap: 20px;
 }
 
+.dashboard-content-grid.with-chart {
+  grid-template-columns: 1fr 1.35fr;
+}
+
 @media (max-width: 1024px) {
-  .dashboard-content-grid {
+  .dashboard-content-grid,
+  .dashboard-content-grid.with-chart {
     grid-template-columns: 1fr;
   }
 }
@@ -1703,7 +1708,7 @@ textarea {
   border-radius: 12px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   border: 1px solid #dde0f0;
-  max-height: 520px !important;
+  max-height: 68vh !important;
   display: flex;
   flex-direction: column;
 }
