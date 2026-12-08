@@ -545,11 +545,11 @@
             <div class="row3">
               <div>
                 <label>Advance %</label>
-                <input type="number" id="advPct" value="50" min="0" max="100" oninput="recalc()">
+                <input type="number" id="advPct" value="50" min="0" max="100" oninput="onPaymentSplitChange('adv')">
               </div>
               <div>
                 <label>Delivery %</label>
-                <input id="delPct" value="30%" readonly>
+                <input type="number" id="delPct" value="30" min="0" max="100" oninput="onPaymentSplitChange('del')">
               </div>
               <div>
                 <label>Balance %</label>
@@ -804,7 +804,7 @@
       </div>
       <div id="invCtrlWarrHwGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">HW Warranty:</label>
-        <input type="text" id="invInputWarrHw" list="hwWarrPresets" value="1 Year Standard Replacement" placeholder="Type or pick..." style="width:170px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
+        <input type="text" id="invInputWarrHw" list="hwWarrPresets" value="1 Year Standard Replacement" placeholder="Type or pick..." style="width:170px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="this.dataset.userEdited='true'; updateTaxInvoiceView()">
         <datalist id="hwWarrPresets">
           <option value="1 Year Standard Replacement"></option>
           <option value="2 Years Replacement Warranty"></option>
@@ -814,7 +814,7 @@
       </div>
       <div id="invCtrlWarrTvGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">TV Warranty:</label>
-        <input type="text" id="invInputWarrTv" list="tvWarrPresets" value="1 Year Manufacturer Warranty" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
+        <input type="text" id="invInputWarrTv" list="tvWarrPresets" value="1 Year Manufacturer Warranty" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="this.dataset.userEdited='true'; updateTaxInvoiceView()">
         <datalist id="tvWarrPresets">
           <option value="1 Year Manufacturer Warranty"></option>
           <option value="1 Year OEM + 1 Year Extended CMC (2 Yrs)"></option>
@@ -824,7 +824,7 @@
       </div>
       <div id="invCtrlCmcGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">CMC Terms:</label>
-        <input type="text" id="invInputCmc" list="cmcPresets" value="Post-warranty AMC/CMC optional" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
+        <input type="text" id="invInputCmc" list="cmcPresets" value="Post-warranty AMC/CMC optional" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="this.dataset.userEdited='true'; updateTaxInvoiceView()">
         <datalist id="cmcPresets">
           <option value="Post-warranty AMC/CMC optional"></option>
           <option value="1 Year CMC Included (Post-Warranty)"></option>
@@ -852,6 +852,10 @@
         <label style="margin:0; font-weight:600; color:#374151; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include System Commissioning, Warranty &amp; Handover Certificate">
           <input type="checkbox" id="invIncludeHandover" checked onchange="updateTaxInvoiceView()">
           Handover Cert
+        </label>
+        <label style="margin:0; font-weight:600; color:#374151; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include Clinical &amp; Biomedical Staff Training section on Handover Certificate">
+          <input type="checkbox" id="invIncludeTraining" checked onchange="updateTaxInvoiceView()">
+          Training
         </label>
         <label style="margin:0; font-weight:600; color:#374151; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include Annexure A (PO/Invoice Equipment &amp; Serial Numbers)">
           <input type="checkbox" id="invIncludeAnnexure" checked onchange="updateTaxInvoiceView()">
@@ -1244,7 +1248,7 @@
         </div>
 
         <!-- Section 3: Training Acknowledgment -->
-        <div style="margin-bottom:10px;">
+        <div id="certTrainingSection" style="margin-bottom:10px;">
           <h4 style="font-size:0.76rem; font-weight:700; color:var(--brand-navy); margin:0 0 3px; border-bottom:1px solid var(--brand-navy); padding-bottom:2px; text-transform:uppercase; letter-spacing:0.04em;">
             3. Clinical &amp; Biomedical Staff Training Completed
           </h4>
@@ -1265,7 +1269,7 @@
 
         <!-- Section 4: Bilateral Handover Sign-off Block -->
         <div style="margin-top:16px;">
-          <h4 style="font-size:0.76rem; font-weight:700; color:var(--brand-navy); margin:0 0 6px; border-bottom:1px solid var(--brand-navy); padding-bottom:2px; text-transform:uppercase; letter-spacing:0.04em;">
+          <h4 id="certSignoffHeading" style="font-size:0.76rem; font-weight:700; color:var(--brand-navy); margin:0 0 6px; border-bottom:1px solid var(--brand-navy); padding-bottom:2px; text-transform:uppercase; letter-spacing:0.04em;">
             4. Acceptance &amp; Handover Sign-Off
           </h4>
           <div class="sig-section" style="margin-top:18px; gap:3rem;">
@@ -1577,7 +1581,7 @@
               <div style="font-weight: 700; font-size: 0.75rem; color: var(--brand-navy); margin-bottom: 8px; text-transform: uppercase;">Payment Terms &amp; Schedule</div>
               <table style="width: 100%; font-size: 0.8rem; line-height: 1.5; border-collapse: collapse;">
                 <tbody>
-                  <tr>
+                  <tr id="qAdvRow">
                     <td style="padding: 4px 0; border-bottom: 1px solid #e1e4e8;">
                       <strong style="color: #333;">Advance on Order Confirmation</strong><br>
                       <small style="color: #666; font-size: 0.7rem;">Work commences only after advance receipt.</small>
@@ -1585,14 +1589,14 @@
                     <td class="tc" id="qAdvPct" style="padding: 4px 0; border-bottom: 1px solid #e1e4e8; width: 40px; font-weight: 600; text-align: center;">50%</td>
                     <td class="tr" id="qAdvAmt" style="padding: 4px 0; border-bottom: 1px solid #e1e4e8; width: 80px; font-weight: 600; text-align: right; color: var(--brand-navy);">₹0.00</td>
                   </tr>
-                  <tr>
+                  <tr id="qDelRow">
                     <td style="padding: 4px 0; padding-top: 6px; border-bottom: 1px solid #e1e4e8;">
                       <strong style="color: #333;">Delivery of Materials</strong>
                     </td>
                     <td class="tc" id="qDelPct" style="padding: 4px 0; padding-top: 6px; border-bottom: 1px solid #e1e4e8; width: 40px; font-weight: 600; text-align: center;">30%</td>
                     <td class="tr" id="qDelAmt" style="padding: 4px 0; padding-top: 6px; border-bottom: 1px solid #e1e4e8; width: 80px; font-weight: 600; text-align: right; color: var(--brand-navy);">₹0.00</td>
                   </tr>
-                  <tr>
+                  <tr id="qPostRow">
                     <td style="padding: 4px 0; padding-top: 6px;">
                       <strong style="color: #333;">Balance after Successful Installation &amp; Signoff</strong>
                     </td>
@@ -1713,7 +1717,7 @@
   </div><!-- /modal-wrap -->
 </div><!-- /modal-bg -->
 
-<script src="app.js?v=32"></script>
+<script src="app.js?v=34"></script>
 <script>
   lucide.createIcons();
 </script>

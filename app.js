@@ -1113,6 +1113,7 @@ function saveQuote() {
     discVal:           document.getElementById('discVal')?.value           || '0',
     shipping:          document.getElementById('shipping')?.value          || '3500',
     advPct:            document.getElementById('advPct')?.value            || '50',
+    delPct:            document.getElementById('delPct')?.value            ?? '30',
     delivery:                  document.getElementById('delivery')?.value                  || '',
     warranty:                  document.getElementById('warranty')?.value                  || '',
     addWarrantyDuration:       document.getElementById('addWarrantyDuration')?.value       || 'none',
@@ -1359,6 +1360,9 @@ function restoreQuote(data) {
   setVal('discVal',  data.discVal  !== undefined ? data.discVal  : '0');
   setVal('shipping', data.shipping !== undefined ? data.shipping : '3500');
   setVal('advPct',   data.advPct   !== undefined ? data.advPct   : '50');
+  const loadedAdv = parseFloat(document.getElementById('advPct')?.value);
+  const defaultDel = (!isNaN(loadedAdv) && loadedAdv > 70) ? String(Math.max(0, 100 - loadedAdv)) : '30';
+  setVal('delPct',   data.delPct   !== undefined ? data.delPct   : defaultDel);
   setVal('coverFinalAmt', data.coverFinalAmt !== undefined ? data.coverFinalAmt : '');
   setVal('coverAdvAmt',   data.coverAdvAmt   !== undefined ? data.coverAdvAmt   : '');
 
@@ -1669,6 +1673,29 @@ function onExtWarrantyChange() {
 //   6. SGST = taxable × 9%
 //   7. Grand Total = taxable + CGST + SGST
 
+function onPaymentSplitChange(changed) {
+  const advEl = document.getElementById('advPct');
+  const delEl = document.getElementById('delPct');
+  if (!advEl || !delEl) { recalc(); return; }
+
+  let adv = parseFloat(advEl.value);
+  let del = parseFloat(delEl.value);
+  if (isNaN(adv)) adv = 0;
+  if (isNaN(del)) del = 0;
+
+  adv = Math.max(0, Math.min(100, adv));
+  del = Math.max(0, Math.min(100, del));
+
+  if (changed === 'adv' && adv + del > 100) {
+    del = Math.max(0, 100 - adv);
+    delEl.value = del;
+  } else if (changed === 'del' && adv + del > 100) {
+    adv = Math.max(0, 100 - del);
+    advEl.value = adv;
+  }
+  recalc();
+}
+
 function recalc() {
   const subtotal = bom.reduce((sum, item) => sum + (item.qty * item.rate), 0);
 
@@ -1813,8 +1840,10 @@ function recalc() {
     }
   }
 
-  const postPct = document.getElementById('postPct');
-  if (postPct) postPct.value = Math.max(0, Math.round(100 - advPct - 30)) + '%';
+  const rawDel   = parseFloat(document.getElementById('delPct')?.value);
+  const delPct   = Math.max(0, Math.min(100 - advPct, isNaN(rawDel) ? Math.max(0, 100 - advPct - 20) : rawDel));
+  const postPct  = document.getElementById('postPct');
+  if (postPct) postPct.value = Math.max(0, Math.round(100 - advPct - delPct)) + '%';
 
   const hasDripo = bom.some(b => b.code === 'DRIPO-IM' && b.qty > 0);
   const hasNurseCall = bom.some(b => (b.code === 'ALAMO-CP-R' || b.code === 'ALAMO-CP-B' || b.code === 'ALAMO-PD-S' || b.code === 'ALAMO-DL') && b.qty > 0);
@@ -2249,13 +2278,15 @@ function syncDoc(subtotal, discount, afterDiscount, taxable, cgst, sgst, grand, 
   }
 
   // Payment milestones
-  const advPctVal = parseFloat(advPct) || 50;
-  const delPctVal = 30;
-  const postPctVal = 100 - advPctVal - delPctVal;
+  const rawAdvPctVal = parseFloat(advPct);
+  const advPctVal = Math.max(0, Math.min(100, isNaN(rawAdvPctVal) ? 50 : rawAdvPctVal));
+  const rawDelPctVal = parseFloat(document.getElementById('delPct')?.value);
+  const delPctVal = Math.max(0, Math.min(100 - advPctVal, isNaN(rawDelPctVal) ? Math.max(0, Math.min(30, 100 - advPctVal)) : rawDelPctVal));
+  const postPctVal = Math.max(0, Math.round((100 - advPctVal - delPctVal) * 100) / 100);
 
-  const advAmt  = Math.round(grand * advPctVal / 100);
-  const delAmt  = Math.round(grand * delPctVal / 100);
-  const postAmt = grand - advAmt - delAmt;
+  const advAmt  = advPctVal > 0 ? Math.round(grand * advPctVal / 100) : 0;
+  const delAmt  = delPctVal > 0 ? (postPctVal <= 0 ? (grand - advAmt) : Math.round(grand * delPctVal / 100)) : 0;
+  const postAmt = postPctVal > 0 ? Math.max(0, grand - advAmt - delAmt) : 0;
 
   setText('qAdvPct',  advPctVal + '%');
   setText('qDelPct',  delPctVal + '%');
@@ -2263,6 +2294,13 @@ function syncDoc(subtotal, discount, afterDiscount, taxable, cgst, sgst, grand, 
   setText('qAdvAmt',  '₹' + fmt(advAmt));
   setText('qDelAmt',  '₹' + fmt(delAmt));
   setText('qPostAmt', '₹' + fmt(postAmt));
+
+  const advRow  = document.getElementById('qAdvRow');
+  const delRow  = document.getElementById('qDelRow');
+  const postRow = document.getElementById('qPostRow');
+  if (advRow)  advRow.style.display  = advPctVal > 0  ? '' : 'none';
+  if (delRow)  delRow.style.display  = delPctVal > 0  ? '' : 'none';
+  if (postRow) postRow.style.display = postPctVal > 0 ? '' : 'none';
 
   // T&C Updates
   setText('qDelivery', delivery);
@@ -2726,6 +2764,7 @@ function resetQuote(force = false) {
   setVal('discVal',   '0');
   setVal('shipping',  '3500');
   setVal('advPct',    '50');
+  setVal('delPct',    '30');
   // Terms
   setVal('delivery',  '25 days from order confirmation and receipt of advance payment');
   setVal('warranty',  '12 months standard warranty from date of installation and handover');
@@ -3966,7 +4005,13 @@ function updateTaxInvoiceView() {
     const balAmt = Math.round((totAmount - advAmt) * 100) / 100;
 
     if (el('tiPaymentTermsText') && !el('tiPaymentTermsText').dataset.userEdited) {
-      el('tiPaymentTermsText').textContent = `${quoteAdvPct}% Advance / Balance on Completion`;
+      if (quoteAdvPct >= 100) {
+        el('tiPaymentTermsText').textContent = '100% Advance Received / Paid in Full';
+      } else if (quoteAdvPct <= 0) {
+        el('tiPaymentTermsText').textContent = '100% Against Delivery / Completion';
+      } else {
+        el('tiPaymentTermsText').textContent = `${quoteAdvPct}% Advance / Balance on Completion`;
+      }
     }
 
     // Words (Pure Statutory Tax Invoice)
@@ -4066,6 +4111,29 @@ function updateTaxInvoiceView() {
   if (el('annexInstDate')) el('annexInstDate').textContent = instDateFmt;
   renderInstallAnnexure();
 
+  // Sync Warranty / CMC from Quotation unless manually edited or overridden by PO
+  if (el('invInputWarrHw') && !el('invInputWarrHw').dataset.userEdited) {
+    const baseWarr = (el('warranty')?.value || '').trim() || '1 Year Standard Replacement';
+    const addOpt = el('addWarrantyDuration')?.value || 'none';
+    const addDur = addOpt === 'custom'
+      ? (el('addWarrantyCustomDuration')?.value || '').trim()
+      : (addOpt !== 'none' ? addOpt : '');
+    el('invInputWarrHw').value = addDur ? `${baseWarr} (${addDur} Additional Warranty)` : baseWarr;
+  }
+
+  const extOpt = el('extWarrantyOpt')?.value || 'none';
+  const extDurRaw = el('extWarrantyDuration')?.value || '1 Year (12 Months)';
+  const extDur = extDurRaw === 'custom'
+    ? ((el('extWarrantyCustomDuration')?.value || '').trim() || 'Custom Duration')
+    : extDurRaw;
+  const extTerms = (el('extWarrantyTerms')?.value || '').trim();
+
+  if (el('invInputCmc') && !el('invInputCmc').dataset.userEdited) {
+    el('invInputCmc').value = extOpt === 'included'
+      ? `${extDur} Extended Warranty / CMC Included`
+      : 'Post-warranty AMC/CMC optional';
+  }
+
   // Warranty / CMC dynamic text (free-text editable from Invoice Controls OR inline on certificate)
   const warrHw = (el('invInputWarrHw')?.value || '').trim();
   const warrTv = (el('invInputWarrTv')?.value || '').trim();
@@ -4073,7 +4141,7 @@ function updateTaxInvoiceView() {
 
   if (el('certHwWarrText') && !el('certHwWarrText').dataset.userEdited) {
     el('certHwWarrText').textContent = warrHw
-      ? `${warrHw} from the date of commissioning. Covers eligible manufacturing defects and internal electronic component failures.`
+      ? `${warrHw}. Covers eligible manufacturing defects and internal electronic component failures.`
       : 'As per Purchase Order / agreed warranty terms.';
   }
 
@@ -4084,7 +4152,11 @@ function updateTaxInvoiceView() {
   }
 
   if (el('certCmcText') && !el('certCmcText').dataset.userEdited) {
-    el('certCmcText').textContent = cmcOpt || 'Post-warranty Annual Maintenance Contract (AMC / CMC) available upon separate service agreement.';
+    if (extOpt === 'included' && extTerms) {
+      el('certCmcText').textContent = `${cmcOpt || extDur + ' Extended Warranty / CMC Included'} — ${extTerms}`;
+    } else {
+      el('certCmcText').textContent = cmcOpt || 'Post-warranty Annual Maintenance Contract (AMC / CMC) available upon separate service agreement.';
+    }
   }
 
   window._tiLastTotal = el('tiSummaryTotal')?.textContent ? parseFloat(el('tiSummaryTotal').textContent.replace(/[^0-9.]/g, '')) : 0;
@@ -4152,6 +4224,14 @@ function syncDynamicInvoiceSections() {
   document.body.classList.toggle('include-handover', incHandover);
   if (el('pageHandoverCert')) el('pageHandoverCert').style.display = incHandover ? 'block' : 'none';
   if (el('cCoverCertPhrase')) el('cCoverCertPhrase').style.display = incHandover ? '' : 'none';
+
+  const incTraining = el('invIncludeTraining') ? el('invIncludeTraining').checked : true;
+  if (el('certTrainingSection')) el('certTrainingSection').style.display = incTraining ? '' : 'none';
+  if (el('certSignoffHeading')) {
+    el('certSignoffHeading').textContent = incTraining
+      ? '4. Acceptance & Handover Sign-Off'
+      : '3. Acceptance & Handover Sign-Off';
+  }
 
   if (el('certHwWarrRow')) el('certHwWarrRow').style.display = hasHardware ? '' : 'none';
   if (el('certHwWarrLabel') && hasHardware) {
@@ -4542,7 +4622,10 @@ function applyPoOverridesToInvoice() {
     const hwClean = /2\s*\+\s*1/i.test(po.hwWarranty)
       ? '2 Years Replacement Warranty + 1 Year CMC (Total 3 Years)'
       : po.hwWarranty.replace(/\bwarr[a-z]*y\b/gi, 'Warranty');
-    if (el('invInputWarrHw')) el('invInputWarrHw').value = hwClean;
+    if (el('invInputWarrHw')) {
+      el('invInputWarrHw').value = hwClean;
+      el('invInputWarrHw').dataset.userEdited = 'true';
+    }
     if (el('certHwWarrText')) {
       delete el('certHwWarrText').dataset.userEdited;
       el('certHwWarrText').textContent = `${hwClean} from the date of commissioning. Covers eligible manufacturing defects and internal electronic component failures.`;
@@ -4552,7 +4635,10 @@ function applyPoOverridesToInvoice() {
     const tvClean = /1\s*\+\s*1/i.test(po.tvWarranty)
       ? '1 Year Manufacturer Warranty + 1 Year Extended CMC (Total 2 Years)'
       : po.tvWarranty.replace(/\bwarr[a-z]*y\b/gi, 'Warranty');
-    if (el('invInputWarrTv')) el('invInputWarrTv').value = tvClean;
+    if (el('invInputWarrTv')) {
+      el('invInputWarrTv').value = tvClean;
+      el('invInputWarrTv').dataset.userEdited = 'true';
+    }
     if (el('certTvWarrText')) {
       delete el('certTvWarrText').dataset.userEdited;
       el('certTvWarrText').textContent = `${tvClean} from date of purchase / commissioning.`;
@@ -4705,6 +4791,7 @@ function collectFinalInvoiceState() {
     invInputCmc: val('invInputCmc'),
     invIncludeCover: chk('invIncludeCover'),
     invIncludeHandover: chk('invIncludeHandover'),
+    invIncludeTraining: chk('invIncludeTraining'),
     invIncludeAnnexure: chk('invIncludeAnnexure'),
     invShowAdvance: chk('invShowAdvance'),
     invInputAdv: val('invInputAdv'),
@@ -4758,6 +4845,7 @@ function restoreFinalInvoiceState(inv) {
   setV('invInputCmc', inv.invInputCmc);
   setC('invIncludeCover', inv.invIncludeCover !== undefined ? inv.invIncludeCover : true);
   setC('invIncludeHandover', inv.invIncludeHandover !== undefined ? inv.invIncludeHandover : true);
+  setC('invIncludeTraining', inv.invIncludeTraining !== undefined ? inv.invIncludeTraining : true);
   setC('invIncludeAnnexure', inv.invIncludeAnnexure !== undefined ? inv.invIncludeAnnexure : true);
   setC('invShowAdvance', inv.invShowAdvance);
   setV('invInputAdv', inv.invInputAdv);
@@ -4867,9 +4955,11 @@ function resetTaxInvoice(skipConfirm = false) {
   if (el('invInputCmc'))    el('invInputCmc').value    = 'Post-warranty AMC/CMC optional';
   if (el('invIncludeCover'))    el('invIncludeCover').checked = true;
   if (el('invIncludeHandover')) el('invIncludeHandover').checked = true;
+  if (el('invIncludeTraining')) el('invIncludeTraining').checked = true;
   if (el('invIncludeAnnexure')) el('invIncludeAnnexure').checked = true;
 
   [
+    'invInputWarrHw', 'invInputWarrTv', 'invInputCmc',
     'tiSigName', 'tiSigDesig', 'tiDeliveryTerms', 'tiPaymentTermsText', 'tiDeclarationText',
     'certInstalledBy', 'certNetworkMode', 'certTrainerName', 'certTrainerDesig',
     'certTraineeName', 'certTraineeDesig', 'certSigGenxName', 'certSigGenxDesig',
