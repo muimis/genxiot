@@ -5370,6 +5370,7 @@ function toggleDashboardChart() {
   const isHidden = chartBox.style.display === 'none' || getComputedStyle(chartBox).display === 'none';
   chartBox.style.display = isHidden ? 'flex' : 'none';
   grid.classList.toggle('with-chart', isHidden);
+  grid.style.gridTemplateColumns = isHidden ? '' : '1fr';
   if (btn) btn.textContent = isHidden ? '📊 Hide Graph' : '📊 Show Graph';
 
   if (isHidden && typeof renderDashboardChart === 'function') {
