@@ -3563,13 +3563,15 @@ function _applyTaxInvoiceMode(on) {
     document.body.classList.add('mode-tax-invoice');
 
     const incCover = el('invIncludeCover') ? el('invIncludeCover').checked : true;
+    const incHandover = el('invIncludeHandover') ? el('invIncludeHandover').checked : true;
     const incAnnex = el('invIncludeAnnexure') ? el('invIncludeAnnexure').checked : true;
     document.body.classList.toggle('include-cover-page', incCover);
+    document.body.classList.toggle('include-handover', incHandover);
     document.body.classList.toggle('include-annexure', incAnnex);
 
     if (el('pageCover'))           el('pageCover').style.display           = incCover ? 'block' : 'none';
     if (el('pageTaxInvoice'))      el('pageTaxInvoice').style.display      = 'block';
-    if (el('pageHandoverCert'))    el('pageHandoverCert').style.display    = 'block';
+    if (el('pageHandoverCert'))    el('pageHandoverCert').style.display    = incHandover ? 'block' : 'none';
     if (el('pageInstallAnnexure')) el('pageInstallAnnexure').style.display = incAnnex ? 'block' : 'none';
     if (el('quoteTable'))       el('quoteTable').style.display       = 'none';
     if (el('pageQuote'))        el('pageQuote').style.display        = 'none';
@@ -3615,7 +3617,7 @@ function _applyTaxInvoiceMode(on) {
 
     updateTaxInvoiceView();
   } else {
-    document.body.classList.remove('mode-tax-invoice', 'include-cover-page', 'include-annexure');
+    document.body.classList.remove('mode-tax-invoice', 'include-cover-page', 'include-handover', 'include-annexure');
     if (el('pageTaxInvoice'))      el('pageTaxInvoice').style.display      = 'none';
     if (el('pageHandoverCert'))    el('pageHandoverCert').style.display    = 'none';
     if (el('pageInstallAnnexure')) el('pageInstallAnnexure').style.display = 'none';
@@ -4087,7 +4089,88 @@ function updateTaxInvoiceView() {
 
   window._tiLastTotal = el('tiSummaryTotal')?.textContent ? parseFloat(el('tiSummaryTotal').textContent.replace(/[^0-9.]/g, '')) : 0;
   window._tiIsInterState = isInterState;
+  if (typeof syncDynamicInvoiceSections === 'function') syncDynamicInvoiceSections();
   if (window._lastImportedPo) updatePoCrossCheckBanner();
+}
+
+function syncDynamicInvoiceSections() {
+  const el = id => document.getElementById(id);
+  const tbody = el('tiItemBody');
+  const rows = tbody ? Array.from(tbody.querySelectorAll('tr')) : [];
+
+  let hasTv = false;
+  let hasCmc = (el('extWarrantyOpt')?.value || 'none') !== 'none';
+  let hasHardware = false;
+  const hwLabels = new Set();
+  const allLabels = new Set();
+
+  rows.forEach(tr => {
+    const tds = tr.querySelectorAll('td');
+    if (tds.length < 3) return;
+    const desc = (tds[1]?.textContent || '').trim();
+    const hsn = (tds[2]?.textContent || '').trim();
+    const upper = (desc + ' ' + hsn).toUpperCase();
+
+    if (/ALAMO-NS-TV|SMART TV|CENTRAL DISPLAY|32".*SMART|TELEVISION|85287215|85287213/.test(upper)) {
+      hasTv = true;
+      allLabels.add('Central Display (Smart TV)');
+      return;
+    }
+    if (/\bCMC\b|\bAMC\b|EXTENDED WARRANTY|SRV-CMC-YR|998313|998719/.test(upper)) {
+      hasCmc = true;
+      allLabels.add('AMC / CMC Service');
+      return;
+    }
+    if (/SHIPPING|HANDLING|PACKAGING|FREIGHT|SRV-SHIP-HDL|SVC-FREIGHT|996799/.test(upper)) {
+      return;
+    }
+    if (/CLOUD SOFTWARE|ALAMO-CLOUD-SW|\b9983\b/.test(upper)) {
+      allLabels.add('Cloud Software');
+      return;
+    }
+
+    hasHardware = true;
+    if (/ALAMO-CP-R|CALL POINT SERVICE|BED CALL POINT/.test(upper)) hwLabels.add('Call Points');
+    else if (/ALAMO-CP-B|WASHROOM CALL POINT/.test(upper)) hwLabels.add('Washroom Call Points');
+    else if (/ALAMO-PD-S|ALAMO-PD-D|PENDANT/.test(upper)) hwLabels.add('Pendants');
+    else if (/ALAMO-PL|PULL CORD/.test(upper)) hwLabels.add('Pull Cords');
+    else if (/ALAMO-GW|GATEWAY|85176230/.test(upper)) hwLabels.add('Gateways');
+    else if (/ALAMO-RPT|REPEATER|85176290/.test(upper)) hwLabels.add('Repeaters');
+    else if (/ALAMO-DL|CALL LIGHT|DOOR INDICATOR/.test(upper)) hwLabels.add('Door Indicators');
+    else if (/ALAMO-MINI|MINI STATION/.test(upper)) hwLabels.add('Mini Stations');
+    else if (/DRIPO/.test(upper)) hwLabels.add('Dripo Infusion Monitors');
+    else hwLabels.add('Hardware Units');
+  });
+
+  hwLabels.forEach(l => allLabels.add(l));
+
+  if (el('invCtrlWarrHwGroup')) el('invCtrlWarrHwGroup').style.display = hasHardware ? 'flex' : 'none';
+  if (el('invCtrlWarrTvGroup')) el('invCtrlWarrTvGroup').style.display = hasTv ? 'flex' : 'none';
+  if (el('invCtrlCmcGroup'))    el('invCtrlCmcGroup').style.display    = hasCmc ? 'flex' : 'none';
+
+  const incHandover = el('invIncludeHandover') ? el('invIncludeHandover').checked : true;
+  document.body.classList.toggle('include-handover', incHandover);
+  if (el('pageHandoverCert')) el('pageHandoverCert').style.display = incHandover ? 'block' : 'none';
+  if (el('cCoverCertPhrase')) el('cCoverCertPhrase').style.display = incHandover ? '' : 'none';
+
+  if (el('certHwWarrRow')) el('certHwWarrRow').style.display = hasHardware ? '' : 'none';
+  if (el('certHwWarrLabel') && hasHardware) {
+    const hwList = Array.from(hwLabels);
+    el('certHwWarrLabel').textContent = hwList.length > 0 ? `Hardware (${hwList.join(', ')})` : 'Supplied Hardware';
+  }
+  if (el('certTvWarrRow')) el('certTvWarrRow').style.display = hasTv ? '' : 'none';
+  if (el('certCmcRow'))    el('certCmcRow').style.display    = hasCmc ? '' : 'none';
+
+  const scopeEl = el('certScopeText');
+  if (scopeEl && !scopeEl.dataset.userEdited) {
+    const poNo = (el('invInputPo')?.value || el('poRef')?.value || '').trim() || '–';
+    const clientName = (el('clientName')?.value || '').trim() || 'Hospital Name';
+    const incAnnex = el('invIncludeAnnexure') ? el('invIncludeAnnexure').checked : true;
+    const itemSummary = allLabels.size > 0 ? Array.from(allLabels).join(', ') : 'supplied equipment';
+    const annexNote = incAnnex ? ' (detailed in <strong>Annexure A</strong>)' : '';
+    const poPhrase = poNo !== '–' ? `under Purchase Order <strong>${poNo}</strong>` : 'under this invoice';
+    scopeEl.innerHTML = `GenXIoT LLP confirms that the supplied <strong>${itemSummary}</strong> specified ${poPhrase} have been successfully delivered, verified, and handed over into active operational service at <strong>${clientName}</strong>${annexNote}, and have passed functional verification and operational testing.`;
+  }
 }
 
 function recalcTaxInvoiceFromTable() {
@@ -4170,6 +4253,7 @@ function recalcTaxInvoiceFromTable() {
   if (el('cInstDate') && el('certCommDate')) el('cInstDate').textContent = el('certCommDate').textContent;
 
   window._tiLastTotal = totAmount;
+  if (typeof syncDynamicInvoiceSections === 'function') syncDynamicInvoiceSections();
   if (window._lastImportedPo) updatePoCrossCheckBanner();
 }
 
@@ -4620,6 +4704,7 @@ function collectFinalInvoiceState() {
     invInputWarrTv: val('invInputWarrTv'),
     invInputCmc: val('invInputCmc'),
     invIncludeCover: chk('invIncludeCover'),
+    invIncludeHandover: chk('invIncludeHandover'),
     invIncludeAnnexure: chk('invIncludeAnnexure'),
     invShowAdvance: chk('invShowAdvance'),
     invInputAdv: val('invInputAdv'),
@@ -4641,6 +4726,7 @@ function collectFinalInvoiceState() {
     certHwWarrText: txt('certHwWarrText'),
     certTvWarrText: txt('certTvWarrText'),
     certCmcText: txt('certCmcText'),
+    certScopeText: txt('certScopeText'),
     serialNumbers: window._certSerialNumbers || {},
     manualAnnexureItems: window._manualAnnexureItems || [],
     importedDevices: window._importedDevices || [],
@@ -4671,6 +4757,7 @@ function restoreFinalInvoiceState(inv) {
   setV('invInputWarrTv', inv.invInputWarrTv);
   setV('invInputCmc', inv.invInputCmc);
   setC('invIncludeCover', inv.invIncludeCover !== undefined ? inv.invIncludeCover : true);
+  setC('invIncludeHandover', inv.invIncludeHandover !== undefined ? inv.invIncludeHandover : true);
   setC('invIncludeAnnexure', inv.invIncludeAnnexure !== undefined ? inv.invIncludeAnnexure : true);
   setC('invShowAdvance', inv.invShowAdvance);
   setV('invInputAdv', inv.invInputAdv);
@@ -4693,6 +4780,7 @@ function restoreFinalInvoiceState(inv) {
   setT('certHwWarrText', inv.certHwWarrText);
   setT('certTvWarrText', inv.certTvWarrText);
   setT('certCmcText', inv.certCmcText);
+  setT('certScopeText', inv.certScopeText);
 
   if (inv.serialNumbers) window._certSerialNumbers = inv.serialNumbers;
   if (Array.isArray(inv.manualAnnexureItems)) window._manualAnnexureItems = inv.manualAnnexureItems;
@@ -4778,13 +4866,14 @@ function resetTaxInvoice(skipConfirm = false) {
   if (el('invInputWarrTv')) el('invInputWarrTv').value = '1 Year Manufacturer Warranty';
   if (el('invInputCmc'))    el('invInputCmc').value    = 'Post-warranty AMC/CMC optional';
   if (el('invIncludeCover'))    el('invIncludeCover').checked = true;
+  if (el('invIncludeHandover')) el('invIncludeHandover').checked = true;
   if (el('invIncludeAnnexure')) el('invIncludeAnnexure').checked = true;
 
   [
     'tiSigName', 'tiSigDesig', 'tiDeliveryTerms', 'tiPaymentTermsText', 'tiDeclarationText',
     'certInstalledBy', 'certNetworkMode', 'certTrainerName', 'certTrainerDesig',
     'certTraineeName', 'certTraineeDesig', 'certSigGenxName', 'certSigGenxDesig',
-    'certSigClientPerson', 'certSigClientDesig', 'certHwWarrText', 'certTvWarrText', 'certCmcText'
+    'certSigClientPerson', 'certSigClientDesig', 'certHwWarrText', 'certTvWarrText', 'certCmcText', 'certScopeText'
   ].forEach(id => {
     if (el(id)) delete el(id).dataset.userEdited;
   });

@@ -2908,7 +2908,7 @@ tr.grp-row+tr {
     break-inside: avoid !important;
   }
 
-  body.mode-tax-invoice #pageHandoverCert {
+  body.mode-tax-invoice.include-handover #pageHandoverCert {
     display: block !important;
     page-break-before: auto !important;
     break-before: auto !important;
@@ -2923,6 +2923,10 @@ tr.grp-row+tr {
     box-sizing: border-box !important;
     box-shadow: none !important;
     border-radius: 0 !important;
+  }
+
+  body.mode-tax-invoice:not(.include-handover) #pageHandoverCert {
+    display: none !important;
   }
 
   body.mode-tax-invoice.include-annexure #pageInstallAnnexure {

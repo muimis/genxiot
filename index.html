@@ -802,7 +802,7 @@
         <label style="margin:0; font-weight:600; color:#374151;">Install Ref:</label>
         <input type="text" id="invInputInstRef" value="" placeholder="e.g. INS-1126-Hospital" style="width:140px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px;" oninput="updateTaxInvoiceView()">
       </div>
-      <div style="display:flex; align-items:center; gap:4px;">
+      <div id="invCtrlWarrHwGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">HW Warranty:</label>
         <input type="text" id="invInputWarrHw" list="hwWarrPresets" value="1 Year Standard Replacement" placeholder="Type or pick..." style="width:170px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
         <datalist id="hwWarrPresets">
@@ -812,7 +812,7 @@
           <option value="5 Years Extended Warranty"></option>
         </datalist>
       </div>
-      <div style="display:flex; align-items:center; gap:4px;">
+      <div id="invCtrlWarrTvGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">TV Warranty:</label>
         <input type="text" id="invInputWarrTv" list="tvWarrPresets" value="1 Year Manufacturer Warranty" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
         <datalist id="tvWarrPresets">
@@ -822,7 +822,7 @@
           <option value="Not Applicable (Client Supplied)"></option>
         </datalist>
       </div>
-      <div style="display:flex; align-items:center; gap:4px;">
+      <div id="invCtrlCmcGroup" style="display:flex; align-items:center; gap:4px;">
         <label style="margin:0; font-weight:600; color:#374151;">CMC Terms:</label>
         <input type="text" id="invInputCmc" list="cmcPresets" value="Post-warranty AMC/CMC optional" placeholder="Type or pick..." style="width:175px; padding:3px 6px; border:1px solid #cbd5e1; border-radius:4px; font-size:0.74rem;" oninput="updateTaxInvoiceView()">
         <datalist id="cmcPresets">
@@ -848,6 +848,10 @@
         <label style="margin:0; font-weight:600; color:#166534; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include Cover Letter &amp; Payment Summary as Page 1 of the Tax Invoice Dossier">
           <input type="checkbox" id="invIncludeCover" checked onchange="updateTaxInvoiceView()">
           Cover Page
+        </label>
+        <label style="margin:0; font-weight:600; color:#374151; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include System Commissioning, Warranty &amp; Handover Certificate">
+          <input type="checkbox" id="invIncludeHandover" checked onchange="updateTaxInvoiceView()">
+          Handover Cert
         </label>
         <label style="margin:0; font-weight:600; color:#374151; display:flex; align-items:center; gap:4px; cursor:pointer;" title="Include Annexure A (PO/Invoice Equipment &amp; Serial Numbers)">
           <input type="checkbox" id="invIncludeAnnexure" checked onchange="updateTaxInvoiceView()">
@@ -914,7 +918,7 @@
 
         <div style="font-size: 0.88rem; color: #333; line-height: 1.55; margin: 0 38px 16px;">
           <p>Dear Sir/Madam,</p>
-          <p>Thank you for your business. Please find attached the final Tax Invoice and System Commissioning &amp; Handover Certificate for your order.</p>
+          <p>Thank you for your business. Please find attached the final Tax Invoice<span id="cCoverCertPhrase"> and System Commissioning &amp; Handover Certificate</span> for your order.</p>
           <p>Below is the payment reconciliation summary for this transaction:</p>
         </div>
 
@@ -1198,7 +1202,7 @@
           <h4 style="font-size:0.76rem; font-weight:700; color:var(--brand-navy); margin:0 0 3px; border-bottom:1px solid var(--brand-navy); padding-bottom:2px; text-transform:uppercase; letter-spacing:0.04em;">
             1. Scope Completion &amp; System Commissioning
           </h4>
-          <p style="font-size:0.70rem; line-height:1.42; color:#333; margin:0;">
+          <p id="certScopeText" contenteditable="true" class="editable-field" oninput="this.dataset.userEdited='true'" style="font-size:0.70rem; line-height:1.42; color:#333; margin:0;">
             GenXIoT LLP confirms that the wireless Nurse Call / IoT System specified under Purchase Order <strong id="certPoInline">–</strong> has been successfully delivered, installed, RF-calibrated, and commissioned into active operational service at <strong id="certClientInline">Hospital Name</strong>. All installed hardware units, accessories, gateways, repeaters, and monitoring displays (detailed in <strong>Annexure A</strong>) have passed multi-stage functional verification and live alert testing.
           </p>
         </div>
@@ -1213,15 +1217,15 @@
               <th style="padding:4px 8px; border:1px solid #cbd5e1; text-align:left; width:34%;">Coverage Category</th>
               <th style="padding:4px 8px; border:1px solid #cbd5e1; text-align:left;">Agreed Terms &amp; Conditions (as per PO / Written Agreement)</th>
             </tr>
-            <tr>
-              <td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:600;">Hardware Call Points &amp; Repeaters</td>
+            <tr id="certHwWarrRow">
+              <td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:600;" id="certHwWarrLabel">Hardware Call Points &amp; Repeaters</td>
               <td style="padding:4px 8px; border:1px solid #cbd5e1;" contenteditable="true" class="editable-field" id="certHwWarrText" oninput="this.dataset.userEdited='true'">2 Years Replacement Warranty from the date of commissioning. Covers eligible manufacturing defects and internal electronic component failures.</td>
             </tr>
-            <tr>
+            <tr id="certTvWarrRow">
               <td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:600;">Central Display (Smart TV)</td>
               <td style="padding:4px 8px; border:1px solid #cbd5e1;" contenteditable="true" class="editable-field" id="certTvWarrText" oninput="this.dataset.userEdited='true'">1 Year Manufacturer Warranty + 1 Year Extended CMC (Total 2 Years from date of purchase).</td>
             </tr>
-            <tr>
+            <tr id="certCmcRow">
               <td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:600;">Comprehensive Maintenance (CMC)</td>
               <td style="padding:4px 8px; border:1px solid #cbd5e1;" contenteditable="true" class="editable-field" id="certCmcText" oninput="this.dataset.userEdited='true'">1 Year Comprehensive Maintenance Contract (CMC) included for Year 3 coverage (hardware) and Year 2 coverage (TV). Covers preventive visits, priority breakdown labor, and replacement of covered electronics.</td>
             </tr>
@@ -1709,7 +1713,7 @@
   </div><!-- /modal-wrap -->
 </div><!-- /modal-bg -->
 
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 <script>
   lucide.createIcons();
 </script>
