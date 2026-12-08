@@ -886,6 +886,9 @@
         <button type="button" class="btn btn-sm" style="background:#059669; color:#fff; border:none; padding:4px 10px; border-radius:4px; font-size:0.73rem; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:4px; margin-left:4px;" onclick="saveFinalizedInvoice()" title="Save Tax Invoice, serial numbers, warranty &amp; handover dossier to Google Sheets">
           <i data-lucide="save" size="13"></i> Save Invoice
         </button>
+        <button type="button" class="btn btn-sm" style="background:#334155; color:#fff; border:none; padding:4px 9px; border-radius:4px; font-size:0.73rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" onclick="openCurrentQuoteWorkflowModal()" title="Track Qtn Submitted, Advance, Installation, Invoice, Payment &amp; 1M/3M/9M/1Y Follow-ups">
+          📋 Workflow
+        </button>
         <button type="button" class="btn btn-sm" style="background:#dc2626; color:#fff; border:none; padding:4px 9px; border-radius:4px; font-size:0.73rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:4px;" onclick="resetTaxInvoice()" title="Clear imported PO/Tally/Install data &amp; manual invoice edits and rebuild fresh from Quotation">
           <i data-lucide="rotate-ccw" size="13"></i> Reset Invoice
         </button>
@@ -1738,7 +1741,7 @@
   </div><!-- /modal-wrap -->
 </div><!-- /modal-bg -->
 
-<script src="app.js?v=38"></script>
+<script src="app.js?v=40"></script>
 <script>
   lucide.createIcons();
 </script>

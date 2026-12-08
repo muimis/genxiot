@@ -423,11 +423,15 @@ function handleSaveQuote(sheet, data) {
   var withdrawPrevious = data.withdrawPrevious !== false && data.withdrawPrevious !== 'false';
   if (withdrawPrevious && currentVersionNum > 1 && clientName) {
     var normClient = clientName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    var curRoot = quoteRef.replace(/-?V\d+$/i, '').trim().toLowerCase();
+    var prevRefNorm = data.previousRef ? String(data.previousRef).trim().toLowerCase() : '';
     for (var r = 1; r < rows.length; r++) {
       var rowClient = String(rows[r][cClient] || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       var rowRef = String(rows[r][cRef] || '').trim();
+      var rowRoot = rowRef.replace(/-?V\d+$/i, '').trim().toLowerCase();
+      var sameFamily = (curRoot && rowRoot === curRoot) || (prevRefNorm && rowRef.toLowerCase() === prevRefNorm);
 
-      if (rowClient === normClient && rowRef.toLowerCase() !== quoteRef.toLowerCase()) {
+      if (rowClient === normClient && rowRef.toLowerCase() !== quoteRef.toLowerCase() && sameFamily) {
         // Only mark Revised if not already Closed Won, Invoiced, or Closed Lost
         var currentSt = cStatus !== undefined ? String(rows[r][cStatus] || '').trim() : '';
         if (currentSt !== 'Closed Won' && currentSt !== 'Invoiced' && currentSt !== 'Closed Lost') {

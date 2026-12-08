@@ -1284,6 +1284,7 @@ function deleteQuote() {
       if (window.lucide) lucide.createIcons({ root: btn });
       
       if (data.status === 'success') {
+        if (typeof _cleanupLocalQuoteCache === 'function') _cleanupLocalQuoteCache(qtn);
         alert('Quote deleted successfully.');
         showDashboard(); // Go back to dashboard cleanly
       } else {
@@ -2766,6 +2767,14 @@ function resetQuote(force = false) {
   const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
 
   window._currentQuoteWorkflow = null;
+  window._tiUsingTallyItems = false;
+  window._lastImportedPo = null;
+  window._lastImportedTally = null;
+  window._importedDevices = [];
+  window._manualAnnexureItems = [];
+  window._certSerialNumbers = {};
+  setVal('invInputNo', '');
+  setChk('invMarkAsInvoiced', false);
   bom = CATALOGUE.map(item => ({
     ...item,
     qty: 0,
@@ -5481,10 +5490,13 @@ function renderDashboardTable(list) {
       </td>
       <td style="text-align: right; white-space:nowrap;">
         <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 8px; font-size: 0.72rem; font-weight:600; margin-right:4px; border:1px solid ${(q._wfSummary?.dueCount || 0) > 0 ? '#fca5a5; background:#fef2f2; color:#b91c1c;' : 'var(--border); color:#334155;'}" onclick="openWorkflowModal('${q.quoteRef}')" title="Open Workflow &amp; 1M/3M/9M/1Y Follow-up Tracker">
-          ${(q._wfSummary?.dueCount || 0) > 0 ? `🔔 ${q._wfSummary.nextLabel}` : `📋 ${q._wfSummary?.doneCount || 0}/5`}
+          ${(q._wfSummary?.dueCount || 0) > 0 ? `🔔 ${q._wfSummary.nextLabel}` : `📋 Workflow (${q._wfSummary?.doneCount || 0}/5)`}
         </button>
         <button class="btn btn-sm btn-ghost" style="padding: 4px 10px; font-size: 0.76rem; color: var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}')">
           <i data-lucide="folder-open" size="13"></i> Open
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 7px; font-size: 0.76rem; color: #dc2626; margin-left:2px;" onclick="deleteQuoteFromDashboard(event, '${q.quoteRef}')" title="Permanently delete quote">
+          🗑️
         </button>
       </td>
     `;
@@ -5617,8 +5629,9 @@ function showRevisionHistory(groupKey) {
           <option value="Revised" ${st === 'Revised' ? 'selected' : ''}>🔄 Revised</option>
         </select>
       </td>
-      <td style="padding:10px 6px; text-align:right;">
+      <td style="padding:10px 6px; text-align:right; white-space:nowrap;">
         <button type="button" class="btn btn-sm btn-ghost" style="padding:3px 8px; font-size:0.75rem; color:var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}', true)">Open</button>
+        <button type="button" class="btn btn-sm btn-ghost" style="padding:3px 6px; font-size:0.75rem; color:#dc2626;" onclick="deleteQuoteFromDashboard(event, '${q.quoteRef}', '${groupKey}')" title="Permanently delete this revision">🗑️</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -5666,6 +5679,66 @@ function loadQuoteFromDashboard(event, ref, fromRevisionModal = false) {
       }
       console.error('Error loading quote:', err);
       alert('Error loading quote: ' + (err?.message || 'Network error'));
+    });
+}
+
+function _cleanupLocalQuoteCache(quoteRef) {
+  if (!quoteRef) return;
+  try {
+    const wfMap = JSON.parse(localStorage.getItem('genxiot_workflow_v1') || '{}');
+    if (wfMap[quoteRef]) {
+      delete wfMap[quoteRef];
+      localStorage.setItem('genxiot_workflow_v1', JSON.stringify(wfMap));
+    }
+  } catch (e) {}
+  try {
+    const stMap = JSON.parse(localStorage.getItem('genxiot_status_overrides_v1') || '{}');
+    if (stMap[quoteRef]) {
+      delete stMap[quoteRef];
+      localStorage.setItem('genxiot_status_overrides_v1', JSON.stringify(stMap));
+    }
+  } catch (e) {}
+}
+
+function deleteQuoteFromDashboard(event, quoteRef, refreshGroupKey) {
+  if (!quoteRef) return;
+  if (!confirm(`Permanently delete Quote "${quoteRef}" from Google Sheets?`)) return;
+
+  const btn = event?.currentTarget || event?.target;
+  const orig = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.innerHTML = '…';
+    btn.disabled = true;
+  }
+
+  fetch(API_URL, {
+    method: 'POST',
+    body: JSON.stringify({ action: 'deleteQuote', quoteRef })
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.status === 'success') {
+        _cleanupLocalQuoteCache(quoteRef);
+        if (Array.isArray(window.allDashboardQuotes)) {
+          window.allDashboardQuotes = window.allDashboardQuotes.filter(q => q.quoteRef !== quoteRef);
+          renderDashboard(window.allDashboardQuotes);
+        }
+        if (refreshGroupKey) {
+          const remaining = (window.enrichedDashboardQuotes || []).filter(q => q.groupKey === refreshGroupKey);
+          if (remaining.length > 0) showRevisionHistory(refreshGroupKey);
+          else closeRevisionModal();
+        }
+        if (typeof showToast === 'function') {
+          showToast(`Deleted "${quoteRef}".`, 'success', 2500);
+        }
+      } else {
+        if (btn) { btn.innerHTML = orig; btn.disabled = false; }
+        alert(data.message || 'Error deleting quote.');
+      }
+    })
+    .catch(err => {
+      if (btn) { btn.innerHTML = orig; btn.disabled = false; }
+      alert('Error deleting quote: ' + (err?.message || 'Network error'));
     });
 }
 
