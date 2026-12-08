@@ -5764,8 +5764,20 @@ function deleteQuoteFromDashboard(event, quoteRef, refreshGroupKey) {
 function openCaReportModal() {
   const modal = document.getElementById('caReportModal');
   if (!modal) return;
-  renderCaReport();
   modal.classList.add('open');
+  try {
+    renderCaReport();
+  } catch (err) {
+    console.error('CA Report render error:', err);
+    const auditEl = document.getElementById('caAuditBanner');
+    if (auditEl) {
+      auditEl.style.display = 'block';
+      auditEl.style.background = '#fef2f2';
+      auditEl.style.border = '1px solid #fca5a5';
+      auditEl.style.color = '#991b1b';
+      auditEl.textContent = 'Error building CA Report: ' + (err?.message || err);
+    }
+  }
 }
 
 function closeCaReportModal() {
@@ -5821,21 +5833,25 @@ function buildCaReportData() {
 
     if (!isFinalInvoiced && !(includeDrafts && isDraftWon)) return;
 
-    const inv = q.finalInvoice || {};
-    const invDate = (inv.invInputDate || (q.date ? q.date.split('T')[0] : '') || '').trim();
+    let inv = q.finalInvoice || {};
+    if (typeof inv === 'string') {
+      try { inv = JSON.parse(inv) || {}; } catch (e) { inv = {}; }
+    }
+    const rawDateStr = q.date ? String(q.date).split('T')[0] : '';
+    const invDate = String(inv.invInputDate || rawDateStr || '').trim();
     if (from && invDate && invDate < from) return;
     if (to && invDate && invDate > to) return;
 
-    const invNo = (inv.invInputNo || q.quoteRef || '—').trim();
-    const buyerName = (inv.caSnapshot?.buyerName || q.clientName || 'Client').trim();
-    const buyerGst = (inv.caSnapshot?.buyerGst || q.clientGst || '').replace(/^[–-]$/, '').trim().toUpperCase();
+    const invNo = String(inv.invInputNo || q.quoteRef || '—').trim();
+    const buyerName = String(inv.caSnapshot?.buyerName || q.clientName || 'Client').trim();
+    const buyerGst = String(inv.caSnapshot?.buyerGst || q.clientGst || '').replace(/^[–-]$/, '').trim().toUpperCase();
     const isB2B = /^[0-9]{2}[A-Z0-9]{10,13}$/.test(buyerGst);
-    const clientState = (q.clientState || '').trim();
+    const clientState = String(q.clientState || '').trim();
     const isInterState = inv.caSnapshot?.isInterState !== undefined
       ? !!inv.caSnapshot.isInterState
       : (buyerGst ? !buyerGst.startsWith('32') : (clientState && clientState.toLowerCase() !== 'kerala'));
 
-    const placeOfSupply = (inv.caSnapshot?.placeOfSupply || (isInterState ? (clientState || 'Inter-State') : 'Kerala (Code: 32)')).trim();
+    const placeOfSupply = String(inv.caSnapshot?.placeOfSupply || (isInterState ? (clientState || 'Inter-State') : 'Kerala (Code: 32)')).trim();
 
     // Extract line items (prefer saved caSnapshot, else fallback to customRows/bomData)
     let lineRows = Array.isArray(inv.caSnapshot?.rows) && inv.caSnapshot.rows.length > 0
@@ -5843,9 +5859,13 @@ function buildCaReportData() {
       : null;
 
     if (!lineRows) {
+      let parsedBom = q.bomData;
+      if (typeof parsedBom === 'string') {
+        try { parsedBom = JSON.parse(parsedBom); } catch (e) { parsedBom = []; }
+      }
       const srcItems = (Array.isArray(inv.customRows) && inv.customRows.length > 0)
         ? inv.customRows
-        : (Array.isArray(q.bomData) ? q.bomData : []);
+        : (Array.isArray(parsedBom) ? parsedBom : []);
 
       lineRows = srcItems.filter(it => (parseFloat(it.qty) || 0) > 0).map(it => {
         const qty = parseFloat(it.qty) || 1;
@@ -5925,7 +5945,7 @@ function buildCaReportData() {
       sgst: invSgst,
       igst: invIgst,
       total: invTotal,
-      poRef: (inv.invInputPo || q.poRef || '—').trim(),
+      poRef: String(inv.invInputPo || q.poRef || '—').trim(),
       quoteRef: q.quoteRef,
       isDraft: !isFinalInvoiced
     });

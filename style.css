@@ -1533,9 +1533,9 @@ textarea {
 }
 
 .dashboard-main {
-  max-width: 1200px;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 30px;
+  padding: 20px 28px;
 }
 
 .metrics-grid {
@@ -1708,7 +1708,7 @@ textarea {
   border-radius: 12px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
   border: 1px solid #dde0f0;
-  max-height: 68vh !important;
+  max-height: none !important;
   display: flex;
   flex-direction: column;
 }
