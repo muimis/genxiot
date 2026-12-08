@@ -658,9 +658,12 @@ textarea {
 
 .modal-wrap {
   background: #fff;
+  width: 100%;
   max-width: 860px;
   margin: 0 auto;
   min-height: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
 }
 
 .modal-ctrl {
@@ -1737,11 +1740,10 @@ textarea {
 /* ── Dashboard Filter Tabs ── */
 .dashboard-filter-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
   padding-bottom: 6px;
   margin-bottom: 12px;
-  scrollbar-width: thin;
 }
 
 .filter-tab {
@@ -1794,7 +1796,7 @@ textarea {
 
 .dashboard-table {
   width: 100%;
-  min-width: 620px;
+  min-width: 0;
   border-collapse: collapse;
 }
 

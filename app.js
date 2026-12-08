@@ -5488,16 +5488,18 @@ function renderDashboardTable(list) {
           <option value="Revised" ${st === 'Revised' ? 'selected' : ''}>🔄 Revised</option>
         </select>
       </td>
-      <td style="text-align: right; white-space:nowrap;">
-        <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 8px; font-size: 0.72rem; font-weight:600; margin-right:4px; border:1px solid ${(q._wfSummary?.dueCount || 0) > 0 ? '#fca5a5; background:#fef2f2; color:#b91c1c;' : 'var(--border); color:#334155;'}" onclick="openWorkflowModal('${q.quoteRef}')" title="Open Workflow &amp; 1M/3M/9M/1Y Follow-up Tracker">
-          ${(q._wfSummary?.dueCount || 0) > 0 ? `🔔 ${q._wfSummary.nextLabel}` : `📋 Workflow (${q._wfSummary?.doneCount || 0}/5)`}
-        </button>
-        <button class="btn btn-sm btn-ghost" style="padding: 4px 10px; font-size: 0.76rem; color: var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}')">
-          <i data-lucide="folder-open" size="13"></i> Open
-        </button>
-        <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 7px; font-size: 0.76rem; color: #dc2626; margin-left:2px;" onclick="deleteQuoteFromDashboard(event, '${q.quoteRef}')" title="Permanently delete quote">
-          🗑️
-        </button>
+      <td style="text-align: right;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:4px;">
+          <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 7px; font-size: 0.72rem; font-weight:600; border:1px solid ${(q._wfSummary?.dueCount || 0) > 0 ? '#fca5a5; background:#fef2f2; color:#b91c1c;' : 'var(--border); color:#334155;'}" onclick="openWorkflowModal('${q.quoteRef}')" title="Open Workflow &amp; 1M/3M/9M/1Y Follow-up Tracker">
+            ${(q._wfSummary?.dueCount || 0) > 0 ? `🔔 ${q._wfSummary.nextLabel}` : `📋 ${q._wfSummary?.doneCount || 0}/5`}
+          </button>
+          <button class="btn btn-sm btn-ghost" style="padding: 4px 8px; font-size: 0.74rem; color: var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}')">
+            <i data-lucide="folder-open" size="13"></i> Open
+          </button>
+          <button type="button" class="btn btn-sm btn-ghost" style="padding: 4px 7px; font-size: 0.72rem; color: #dc2626; border:1px solid #fecaca; background:#fef2f2; font-weight:600;" onclick="deleteQuoteFromDashboard(event, '${q.quoteRef}')" title="Permanently delete quote">
+            🗑️ Delete
+          </button>
+        </div>
       </td>
     `;
     tbody.appendChild(tr);
