@@ -5386,7 +5386,7 @@ function renderDashboardTable(list) {
   if (window.lucide) lucide.createIcons({ root: tbody });
 }
 
-function changeQuoteStatus(event, quoteRef) {
+function changeQuoteStatus(event, quoteRef, refreshGroupKey) {
   const select = event.target;
   const newStatus = select.value;
 
@@ -5453,6 +5453,12 @@ function changeQuoteStatus(event, quoteRef) {
 
   // Re-calculate dashboard metrics and refresh
   renderDashboard(window.allDashboardQuotes);
+  if (refreshGroupKey) {
+    const revModal = document.getElementById('revisionModal');
+    if (revModal && revModal.classList.contains('open')) {
+      showRevisionHistory(refreshGroupKey);
+    }
+  }
 }
 
 function showRevisionHistory(groupKey) {
@@ -5494,10 +5500,16 @@ function showRevisionHistory(groupKey) {
       <td style="padding:10px 6px; font-size:0.76rem;">${q.totalBeds || 0}</td>
       <td style="padding:10px 6px; font-weight:700; color:var(--brand-indigo);">₹ ${Math.round(val).toLocaleString('en-IN')}</td>
       <td style="padding:10px 6px;">
-        <span class="status-select status-${statusClass}" style="display:inline-block; font-size:0.7rem; pointer-events:none;">${st}</span>
+        <select class="status-select status-${statusClass}" style="font-size:0.72rem; padding:3px 6px;" onchange="changeQuoteStatus(event, '${q.quoteRef}', '${groupKey}')">
+          <option value="Pending" ${st === 'Pending' ? 'selected' : ''}>⏳ Pending</option>
+          <option value="Active Option" ${st === 'Active Option' ? 'selected' : ''}>🔀 Active Option</option>
+          <option value="Closed Won" ${st === 'Closed Won' ? 'selected' : ''}>🏆 Closed Won</option>
+          <option value="Closed Lost" ${st === 'Closed Lost' ? 'selected' : ''}>❌ Closed Lost</option>
+          <option value="Revised" ${st === 'Revised' ? 'selected' : ''}>🔄 Revised</option>
+        </select>
       </td>
       <td style="padding:10px 6px; text-align:right;">
-        <button class="btn btn-sm btn-ghost" style="padding:3px 8px; font-size:0.75rem; color:var(--brand-indigo); font-weight:600;" onclick="closeRevisionModal(); loadQuoteFromDashboard(event, '${q.quoteRef}')">Open</button>
+        <button type="button" class="btn btn-sm btn-ghost" style="padding:3px 8px; font-size:0.75rem; color:var(--brand-indigo); font-weight:600;" onclick="loadQuoteFromDashboard(event, '${q.quoteRef}', true)">Open</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -5512,18 +5524,26 @@ function closeRevisionModal() {
   if (modal) modal.classList.remove('open');
 }
 
-function loadQuoteFromDashboard(event, ref) {
-  const btn = event.currentTarget;
-  const origText = btn.innerText;
-  btn.innerText = '...';
-  btn.disabled = true;
-  
+function loadQuoteFromDashboard(event, ref, fromRevisionModal = false) {
+  const btn = event?.currentTarget || event?.target;
+  const origText = btn ? btn.innerText : '';
+  if (btn) {
+    btn.innerText = 'Opening...';
+    btn.disabled = true;
+  }
+  if (typeof showToast === 'function') {
+    showToast(`Loading "${ref}"...`, 'info', 2500);
+  }
+
   fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'searchQuote', query: ref }) })
     .then(r => r.json())
     .then(data => {
-      btn.innerText = origText;
-      btn.disabled = false;
+      if (btn) {
+        btn.innerText = origText;
+        btn.disabled = false;
+      }
       if (data.status === 'success' && data.data) {
+        if (fromRevisionModal) closeRevisionModal();
         restoreQuote(data.data);
         showCalculator();
       } else {
@@ -5531,8 +5551,11 @@ function loadQuoteFromDashboard(event, ref) {
       }
     })
     .catch(err => {
-      btn.innerText = origText;
-      btn.disabled = false;
-      alert('Error loading quote.');
+      if (btn) {
+        btn.innerText = origText;
+        btn.disabled = false;
+      }
+      console.error('Error loading quote:', err);
+      alert('Error loading quote: ' + (err?.message || 'Network error'));
     });
 }
